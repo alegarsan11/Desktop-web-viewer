@@ -1,6 +1,6 @@
 name: Release
 
-# git tag v0.1.0 && git push origin v0.1.0  ->  publica el binario y su sha256.
+# git tag vX.Y.Z (= DV_VERSION) && git push origin vX.Y.Z  ->  publica el binario y su sha256.
 # Después, copia el sha256 en scripts/versions.env (DV_SHA256_X86_64) para que install.sh lo descargue.
 on:
   push:

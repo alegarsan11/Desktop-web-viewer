@@ -5,7 +5,7 @@
 ################################################################################
 
 # Debe coincidir con DV_VERSION de scripts/versions.env (lo comprueba tests/test_install.sh)
-DESKTOP_VIEWER_VERSION = 0.1.0
+DESKTOP_VIEWER_VERSION = 1.1.0
 # El código es este mismo repositorio
 DESKTOP_VIEWER_SITE = $(BR2_EXTERNAL_DESKTOP_VIEWER_PATH)/..
 DESKTOP_VIEWER_SITE_METHOD = local
