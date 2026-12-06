@@ -1,4 +1,4 @@
-:root { --bg:#0b0d10; --fg:#e6e8eb; --muted:#8a919a; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+:root { --bg:#0b0d10; --fg:#e6e8eb; --muted:#8a919a; }
 * { box-sizing: border-box; }
 html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
              font:14px/1.4 system-ui, sans-serif; overflow:hidden; }
@@ -17,7 +17,3 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
 #toolbar[hidden] { display:none; }
 button { background:#21262d; color:var(--fg); border:1px solid #30363d; border-radius:6px;
          padding:6px 10px; font:inherit; cursor:pointer; }
-button[aria-pressed="true"] { background:#1f6feb; border-color:#1f6feb; }
-.badge { padding:3px 8px; border-radius:10px; background:#30363d; color:var(--muted); font-size:12px; }
-.badge.control { background:var(--ok); color:#000; }
-.badge.view { background:var(--warn); color:#000; }

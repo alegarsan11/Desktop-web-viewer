@@ -96,7 +96,7 @@ Desde la app padre hacia el visor (`iframe.contentWindow.postMessage(msg, 'https
 | `{type:'dv:set-token', token}` | Renueva el token de la sesión **sin reconectar**. Si el nuevo es `view`, el control se retira al momento |
 | `{type:'dv:reconnect', token?}` | Cierra y abre otra sesión (con el token nuevo si se da) |
 | `{type:'dv:set-input', enabled}` | Activa o desactiva el envío de entrada **en el navegador** (comodidad de interfaz, no seguridad) |
-| `{type:'dv:set-compat', enabled}` | Modo compatibilidad (gestos convertidos en ratón y rueda) para apps sin soporte táctil |
+| `{type:'dv:set-compat', enabled}` | Fuerza el modo táctil: `true` = gestos traducidos a ratón y rueda, `false` = toques reales. No suele hacer falta: el servidor lo elige según la aplicación (`input.touch_mode`) |
 
 Desde el visor hacia la app padre (escuchar `message` y comprobar `event.origin`):
 
@@ -158,7 +158,7 @@ curl -s -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/
    - Opcional: envía a cada iframe un token acorde con `dv:set-token` para que la interfaz lo refleje (`dv:state.input`).
 6. **Revocación.** Para expulsar a alguien: `DELETE /api/admin/sessions/{id}` y deja de emitirle tokens. Si no se usa
    la API de administración, el límite superior de revocación es la duración del token (`exp`).
-7. **Interfaz.** Usa `dv:state` (`input`) para mostrar quién controla y `dv:set-input` para desactivar la entrada en la
+7. **Interfaz.** El visor no muestra quién controla: es cosa de la app padre. Usa `dv:state` (`input`) para mostrarlo y `dv:set-input` para desactivar la entrada en la
    interfaz (por ejemplo, mientras se muestra un diálogo encima del iframe).
 8. **Pruebas.** Comprueba que:
    - un token `view` no mueve nada en el host;

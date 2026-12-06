@@ -122,6 +122,16 @@ fn main() -> Result<()> {
                 cfg.input.hide_cursor_after_secs = h;
                 cfg.validate()?;
             }
+            let (app, url) = (std::env::var("DV_APP").ok(), std::env::var("DV_URL").ok());
+            cfg.input.touch_mode = cfg.input.touch_mode.resolve(app.as_deref(), url.as_deref());
+            tracing::info!(
+                "modo táctil: {} ({})",
+                cfg.input.touch_mode.as_str(),
+                match cfg.input.touch_mode {
+                    config::TouchMode::Mouse => "los gestos llegan como ratón y rueda",
+                    _ => "multitouch real",
+                }
+            );
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;

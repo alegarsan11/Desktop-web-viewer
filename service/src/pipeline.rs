@@ -86,6 +86,20 @@ pub fn probe_encoder(name: &str) -> Result<()> {
     res
 }
 
+/// ¿El mensaje viene de la rama de un cliente (dentro de su webrtcbin)?
+fn from_peer(src: Option<&gst::Object>) -> bool {
+    let mut cur = src.cloned();
+    while let Some(o) = cur {
+        if let Some(el) = o.downcast_ref::<gst::Element>()
+            && el.factory().is_some_and(|f| f.name() == "webrtcbin")
+        {
+            return true;
+        }
+        cur = o.parent();
+    }
+    false
+}
+
 pub fn pick_encoder(wanted: &str) -> Result<String> {
     if wanted != "auto" {
         probe_encoder(wanted)?;
@@ -166,13 +180,22 @@ impl Media {
         let enc = pipeline.by_name("enc").unwrap();
         let stats = Arc::new(MediaStats::default());
 
-        // Errores del pipeline: se registran; un error fatal termina el proceso y systemd lo reinicia.
+        // Errores del pipeline. Los de la rama de un cliente (su webrtcbin: DTLS, SCTP, ICE…) solo afectan a
+        // ese cliente, p. ej. al recargar la página: se registran y su sesión se limpia sola. Un error en la
+        // parte común (captura, codificador) termina el proceso y systemd lo reinicia.
         let bus = pipeline.bus().unwrap();
         std::thread::Builder::new()
             .name("gst-bus".into())
             .spawn(move || {
                 for msg in bus.iter_timed(gst::ClockTime::NONE) {
                     match msg.view() {
+                        gst::MessageView::Error(e) if from_peer(msg.src()) => {
+                            tracing::warn!(
+                                "GStreamer (un cliente): {} ({:?})",
+                                e.error(),
+                                e.debug()
+                            );
+                        }
                         gst::MessageView::Error(e) => {
                             tracing::error!("GStreamer: {} ({:?})", e.error(), e.debug());
                             std::process::exit(2);

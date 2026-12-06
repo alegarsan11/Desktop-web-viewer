@@ -1,6 +1,7 @@
 // Visor remoto: vídeo WebRTC + entrada (multitouch, ratón, teclado) por DataChannel.
 //
-// Parámetros de URL:  ?debug=1  ?ui=0 (sin barra)  ?compat=1  ?pan=0|1|2
+// Parámetros de URL:  ?debug=1  ?ui=0 (sin barra)  ?compat=0|1 (fuerza el modo táctil)  ?pan=0|1|2
+// Modo táctil: lo decide el servidor (/api/client-config: touch_mode = touch | mouse) según la aplicación.
 // Token (auth jwt):   #token=<JWT>  (en el fragmento: no viaja al servidor en la petición ni queda en logs)
 // API postMessage (iframe), ver docs/integracion-iframe.md:
 //   padre -> visor: {type:'dv:set-token', token}   renueva el token sin reconectar (también sube/baja de modo)
@@ -12,7 +13,7 @@
 const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const DEBUG = q.get('debug') === '1';
-const stage = $('stage'), video = $('video'), statusEl = $('status'), hud = $('hud'), badge = $('badge');
+const stage = $('stage'), video = $('video'), statusEl = $('status'), hud = $('hud');
 if (q.get('ui') === '0') $('toolbar').hidden = true;
 hud.hidden = !DEBUG;
 
@@ -57,7 +58,9 @@ let cfg = { auth: 'none', allowed_origins: [], input: false };
 let pc = null, dc = null, sessionId = null;
 let serverInput = false;        // el servidor acepta nuestra entrada (token "control")
 let parentInput = true;         // la app que incrusta el visor la permite
-let compat = q.get('compat') === '1';
+// null = lo decide el servidor; ?compat=0|1 o dv:set-compat lo fuerzan
+const compatForced = q.has('compat') ? q.get('compat') === '1' : null;
+let compat = compatForced === true;
 let state = 'idle', retry = 0, retryTimer = null;
 const stats = { rtt: null, fps: 0, sent: 0, dropped: 0, bytes: 0, lastBytes: 0, lastFrames: 0 };
 
@@ -67,8 +70,6 @@ function setStatus(s, text) {
   state = s;
   statusEl.hidden = s === 'connected';
   if (text !== undefined) statusEl.textContent = text;
-  badge.textContent = s !== 'connected' ? s : (inputActive() ? 'control' : 'solo vista');
-  badge.className = 'badge ' + (s === 'connected' ? (inputActive() ? 'control' : 'view') : '');
   toParent({ type: 'dv:state', state: s, input: inputActive() });
 }
 
@@ -326,7 +327,6 @@ function setCompat(on) {
   for (const id of [...direct]) directUp({ pointerId: id }, true);
   touches.clear(); tState = 'idle';
   compat = on;
-  $('btn-compat').setAttribute('aria-pressed', String(on));
 }
 setCompat(compat);
 
@@ -375,7 +375,6 @@ window.addEventListener('blur', () => send({ t: 'ra' }));
 document.addEventListener('visibilitychange', () => { if (document.hidden) send({ t: 'ra' }); });
 
 // ---------- Barra ----------
-$('btn-compat').addEventListener('click', () => setCompat(!compat));
 $('btn-full').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -408,6 +407,7 @@ setInterval(async () => {
 // ---------- Arranque ----------
 (async () => {
   try { cfg = await (await fetch('/api/client-config')).json(); } catch (_) {}
+  setCompat(compatForced ?? cfg.touch_mode === 'mouse');
   toParent({ type: 'dv:ready' });
   scheduleExpiryWarning();
   if (cfg.auth === 'jwt' && !token) {

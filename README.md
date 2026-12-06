@@ -12,7 +12,7 @@ App ─► cage headless (wlroots, GPU) ◄── uinput: pantalla táctil MT, p
                                           HTTPS + señalización + cliente web (un puerto)
 ```
 
-Arquitectura y decisiones: [docs/propuesta-arquitectura.md](docs/propuesta-arquitectura.md).
+Cómo funciona todo y qué se usa: [docs/EXPLICACION.md](docs/EXPLICACION.md). Decisiones de diseño: [docs/propuesta-arquitectura.md](docs/propuesta-arquitectura.md).
 
 ## Inicio rápido (desarrollo)
 
@@ -20,7 +20,7 @@ Arquitectura y decisiones: [docs/propuesta-arquitectura.md](docs/propuesta-arqui
 scripts/install.sh                 # paquetes, binario, usuario aislado, udev (pide sudo); verifica todo al final
 scripts/run.sh --web https://www.openstreetmap.org   # cage + servicio en primer plano; abre http://127.0.0.1:8090/
 scripts/test.sh touch              # página de prueba multitouch
-scripts/test.sh josm               # app Java (usa el modo compatibilidad del visor para el zoom con dos dedos)
+scripts/test.sh josm               # app Java (el visor traduce solo los gestos a ratón y rueda)
 scripts/run.sh --bind 0.0.0.0:8090 -- ./miapp.jar   # accesible desde una tablet de la LAN
 ```
 
@@ -75,14 +75,14 @@ cd service && cargo test --locked -- --ignored    # dispositivos uinput reales (
 | Parámetro | Efecto |
 |---|---|
 | `?debug=1` | Estadísticas: fps, kbit/s, RTT de la entrada |
-| `?compat=1` | Modo compatibilidad: un dedo = ratón, pellizco = rueda (apps sin soporte táctil) |
+| `?compat=0` / `?compat=1` | Fuerza el modo táctil: toques reales o ratón y rueda (por defecto lo decide el servidor según la app, `input.touch_mode`) |
 | `?ui=0` | Sin barra de herramientas (para iframes) |
 | `#token=…` | Token JWT cuando `auth.mode = "jwt"` |
 
 ## Limitaciones conocidas
 
 - Las apps X11 sin soporte táctil XI2 (la mayoría de Java/AWT/Swing) solo reciben el primer dedo, como ratón.
-  Para ellas está el modo compatibilidad.
+  Si la app es Java, el visor traduce solo los gestos a ratón y rueda (`input.touch_mode`).
 - El teclado en pantalla de las tablets envía teclas sin `code` en muchos navegadores. Hoy solo funciona bien un
   teclado físico.
 - Sin audio, portapapeles ni varios monitores.

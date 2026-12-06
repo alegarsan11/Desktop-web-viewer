@@ -156,6 +156,8 @@ struct ClientConfig {
     auth: &'static str,
     allowed_origins: Vec<String>,
     input: bool,
+    /// "touch" (multitouch real) o "mouse" (gestos traducidos a ratón y rueda en el navegador)
+    touch_mode: &'static str,
 }
 
 async fn client_config(State(st): State<St>) -> Json<ClientConfig> {
@@ -166,6 +168,7 @@ async fn client_config(State(st): State<St>) -> Json<ClientConfig> {
         },
         allowed_origins: st.cfg.embed.allowed_origins.clone(),
         input: st.injector.is_some(),
+        touch_mode: st.cfg.input.touch_mode.as_str(),
     })
 }
 

@@ -26,6 +26,7 @@ max_clients = 8
 enabled = true
 max_rate = 1000.0                # mensajes de movimiento por segundo y cliente
 hide_cursor_after_secs = 3.0     # oculta el cursor tras N s sin ratón (con solo tacto no aparece); 0 = siempre visible
+touch_mode = "auto"              # auto: toques reales; ratón y rueda si la app es Java (.jar) · touch · mouse
 
 [auth]
 mode = "none"                    # none (solo desarrollo) | jwt (token HS256 de la app que incrusta el visor)

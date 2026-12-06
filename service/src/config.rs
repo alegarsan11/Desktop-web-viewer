@@ -98,6 +98,50 @@ pub struct Input {
     /// Segundos sin usar el ratón tras los que se oculta el cursor (se retira el puntero virtual).
     /// Con solo tacto el cursor no llega a aparecer. 0 = cursor siempre visible.
     pub hide_cursor_after_secs: f64,
+    /// Cómo llegan los dedos a la app: toques reales o gestos traducidos a ratón y rueda.
+    pub touch_mode: TouchMode,
+}
+
+/// `touch`: multitouch real. `mouse`: un dedo = ratón, pellizco = rueda (apps sin soporte táctil,
+/// como Java/Swing). `auto`: lo decide el servicio según la aplicación (ver `TouchMode::resolve`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TouchMode {
+    #[default]
+    Auto,
+    Touch,
+    Mouse,
+}
+
+impl TouchMode {
+    /// Resuelve `auto` con las mismas variables que lanza dv-compositor (DV_APP, DV_URL):
+    /// una web o una app nativa reciben toques reales; una app Java (`.jar` o `java …`), ratón y rueda,
+    /// porque Java/AWT no entiende el tacto de X11.
+    pub fn resolve(self, dv_app: Option<&str>, dv_url: Option<&str>) -> TouchMode {
+        if self != TouchMode::Auto {
+            return self;
+        }
+        if dv_url.is_some_and(|u| !u.trim().is_empty()) {
+            return TouchMode::Touch;
+        }
+        let app = dv_app.unwrap_or("").trim();
+        let first = app.split_whitespace().next().unwrap_or("");
+        let first = first.trim_matches(|c| c == '"' || c == '\'');
+        let base = first.rsplit('/').next().unwrap_or(first);
+        if base == "java" || app.contains(".jar") {
+            TouchMode::Mouse
+        } else {
+            TouchMode::Touch
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TouchMode::Auto => "auto",
+            TouchMode::Touch => "touch",
+            TouchMode::Mouse => "mouse",
+        }
+    }
 }
 
 impl Default for Input {
@@ -106,6 +150,7 @@ impl Default for Input {
             enabled: true,
             max_rate: 1000.0,
             hide_cursor_after_secs: 3.0,
+            touch_mode: TouchMode::Auto,
         }
     }
 }
@@ -222,5 +267,25 @@ mod tests {
         let c: Config = toml::from_str("[embed]\nallowed_origins = [\"https://a.com/\"]").unwrap();
         assert!(c.validate().is_err());
         assert!(toml::from_str::<Config>("[video]\nunknown = 1").is_err());
+    }
+
+    #[test]
+    fn touch_mode_auto_follows_the_app() {
+        use TouchMode::*;
+        assert_eq!(Auto.resolve(Some("/opt/josm/josm.jar"), None), Mouse);
+        assert_eq!(Auto.resolve(Some("java -jar /opt/a.jar"), None), Mouse);
+        assert_eq!(
+            Auto.resolve(Some("/usr/lib/jvm/bin/java -cp x Main"), None),
+            Mouse
+        );
+        assert_eq!(Auto.resolve(Some("/usr/bin/foot"), None), Touch);
+        assert_eq!(Auto.resolve(Some("/usr/bin/javascript-ide"), None), Touch);
+        assert_eq!(Auto.resolve(None, Some("https://example.org")), Touch);
+        assert_eq!(
+            Auto.resolve(Some("/opt/app.jar"), Some("https://example.org")),
+            Touch
+        );
+        assert_eq!(Mouse.resolve(None, Some("https://example.org")), Mouse);
+        assert_eq!(Touch.resolve(Some("app.jar"), None), Touch);
     }
 }

@@ -154,7 +154,7 @@ fi
 # ---------- Servicio (primero: crea los dispositivos uinput; la captura espera a cage sola) ----------
 log "Arrancando el servicio ($BIN)"
 "${AS[@]}" env -i PATH="$PATH" HOME="$RUN_HOME" XDG_RUNTIME_DIR="$RUNDIR" WAYLAND_DISPLAY=wayland-0 \
-  RUST_LOG="${RUST_LOG:-info}" "$RUNDIR/desktop-viewer" --config "$RUNDIR/config.toml" run ${BIND:+--bind "$BIND"} "${HIDE_ARGS[@]}" &
+  RUST_LOG="${RUST_LOG:-info}" DV_APP="$DV_APP" DV_URL="$DV_URL" "$RUNDIR/desktop-viewer" --config "$RUNDIR/config.toml" run ${BIND:+--bind "$BIND"} "${HIDE_ARGS[@]}" &
 PIDS+=($!)
 for _ in $(seq 1 75); do
   curl -fsk -o /dev/null "$scheme://127.0.0.1:$PORT/api/health" && break

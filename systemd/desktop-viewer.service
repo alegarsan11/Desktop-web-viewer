@@ -19,6 +19,8 @@ RuntimeDirectoryPreserve=yes
 Environment=XDG_RUNTIME_DIR=/run/desktop-viewer
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=RUST_LOG=info
+# DV_APP/DV_URL: con input.touch_mode = "auto", el servicio decide si los gestos llegan como toques o como ratón
+EnvironmentFile=-/etc/desktop-viewer/app.env
 ExecStart=@BINDIR@/desktop-viewer --config /etc/desktop-viewer/config.toml run
 Restart=on-failure
 RestartSec=2

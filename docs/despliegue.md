@@ -100,6 +100,6 @@ desktop-viewer probe-encoders                     # qué codificadores H.264 fun
 | `install.sh --check`: FALTA … | Cada línea indica la orden que lo arregla |
 | Pantalla negra | `journalctl -u desktop-viewer-compositor`: la aplicación no arrancó o terminó. Prueba con algo simple: `DV_URL=https://example.org` |
 | Se ve pero no responde al tacto | Token `view`, `input.enabled = false` o sin permisos sobre `/dev/uinput` (`getfacl /dev/uinput`) |
-| La app Java no hace zoom con dos dedos | Las apps X11 sin soporte táctil XI2 solo reciben el primer dedo como ratón: activa el **modo compatibilidad** del visor |
+| La app Java no hace zoom con dos dedos | Las apps X11 sin soporte táctil XI2 solo reciben el primer dedo como ratón. Con `DV_APP` = `.jar` o `java …` el visor ya traduce el pellizco a rueda; si la app se lanza de otra forma, pon `input.touch_mode = "mouse"` |
 | No conecta desde otra red | Puertos UDP cerrados o NAT: abre el rango UDP o configura TURN |
 | El escritorio local del host reacciona a los toques | Solo si el host tiene una sesión gráfica: X11 los ignora tras reiniciar la sesión (fichero `xorg.conf.d` que instala install.sh); Wayland no tiene esa opción |
