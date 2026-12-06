@@ -24,7 +24,6 @@ use crate::pipeline::{Media, Peer};
 
 #[derive(RustEmbed)]
 #[folder = "../web/"]
-#[exclude = "remote.html"]
 #[exclude = "touch-test.html"]
 struct Assets;
 

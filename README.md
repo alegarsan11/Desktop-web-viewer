@@ -18,8 +18,7 @@ Arquitectura y decisiones: [docs/propuesta-arquitectura.md](docs/propuesta-arqui
 
 ```bash
 scripts/install.sh                 # paquetes, binario, usuario aislado, udev (pide sudo); verifica todo al final
-scripts/run.sh -- weston-terminal  # cage + servicio en primer plano; abre http://127.0.0.1:8090/
-scripts/run.sh --web https://www.openstreetmap.org   # una web como aplicación: sin barra ni pestañas
+scripts/run.sh --web https://www.openstreetmap.org   # cage + servicio en primer plano; abre http://127.0.0.1:8090/
 scripts/test.sh touch              # página de prueba multitouch
 scripts/test.sh josm               # app Java (usa el modo compatibilidad del visor para el zoom con dos dedos)
 scripts/run.sh --bind 0.0.0.0:8090 -- ./miapp.jar   # accesible desde una tablet de la LAN
@@ -62,7 +61,6 @@ administración: [docs/integracion-iframe.md](docs/integracion-iframe.md). Image
 | [systemd/](systemd/), [udev/](udev/), [config/](config/) | Unidades, reglas y configuración de ejemplo |
 | [buildroot/](buildroot/) | Árbol br2-external para la imagen x86_64 |
 | [tests/](tests/) | Pruebas de los scripts (`bash tests/test_install.sh`) |
-| [old/](old/) | Pila anterior (Weston + MediaMTX + XTEST) y su README, como referencia |
 
 ## Pruebas
 

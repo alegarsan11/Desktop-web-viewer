@@ -5,7 +5,6 @@ certs/
 *.pem
 *.key
 *.secret
-# Descargas de pruebas
-josm-tested.jar
+# Buildroot: salida y descargas
 buildroot/output/
 buildroot/.cache/
