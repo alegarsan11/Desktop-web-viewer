@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# dv-compositor — lanza cage headless con la aplicación DV_APP.
+# Lo usan la unidad desktop-viewer-compositor.service y scripts/run.sh.
+#
+#   DV_APP            orden a ejecutar (un .jar se lanza con java -jar)
+#   DV_URL            en lugar de DV_APP: web mostrada como aplicación (dv-webapp; motor en DV_WEB_ENGINE)
+#   DV_X11_ONLY=1     fuerza X11 (Xwayland) en todos los toolkits
+#   WLR_RENDER_DRM_DEVICE  GPU para renderizar (vacío = automática)
+set -euo pipefail
+
+if [[ "${1:-}" == --inner ]]; then
+  # Dentro de cage: WAYLAND_DISPLAY y DISPLAY (Xwayland) ya están definidos por cage.
+  if [[ -n "${DV_URL:-}" ]]; then
+    # La URL nunca pasa por eval: puede contener & ? ; …
+    [[ "${DV_X11_ONLY:-0}" == 1 ]] && unset WAYLAND_DISPLAY
+    exec "$(dirname "$(readlink -f "$0")")/dv-webapp" "$DV_URL"
+  fi
+  read -r first _ <<<"$DV_APP"
+  if [[ "$first" == *.jar ]]; then
+    DV_APP="java -Djava.awt.headless=false -jar $DV_APP"
+    first=java
+  fi
+  if [[ "$first" == java || "${DV_X11_ONLY:-0}" == 1 ]]; then
+    # Sin WAYLAND_DISPLAY, GTK/Qt/Chromium/Firefox usan X11 (Xwayland de cage)
+    unset WAYLAND_DISPLAY
+    export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb MOZ_ENABLE_WAYLAND=0 \
+           SDL_VIDEODRIVER=x11 CLUTTER_BACKEND=x11 ELECTRON_OZONE_PLATFORM_HINT=x11
+  fi
+  # DV_APP lo define el administrador (fichero de root o argumentos de run.sh): se interpreta como orden de shell
+  eval "exec $DV_APP"
+fi
+
+[[ -n "${DV_APP:-}${DV_URL:-}" ]] || { echo "DV_APP y DV_URL vacíos: define la aplicación en /etc/desktop-viewer/app.env" >&2; exit 1; }
+: "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR no definido}"
+command -v cage >/dev/null || { echo "cage no está instalado" >&2; exit 1; }
+
+export WLR_BACKENDS=headless,libinput   # salida virtual + entrada por libinput (dispositivos uinput)
+export WLR_LIBINPUT_NO_DEVICES=1        # arrancar aunque aún no exista ningún dispositivo
+export LIBSEAT_BACKEND=noop             # sin sesión/VT: los permisos de los dispositivos los da udev
+[[ -n "${WLR_RENDER_DRM_DEVICE:-}" ]] || unset WLR_RENDER_DRM_DEVICE
+unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET
+
+# -d: sin decoraciones de cliente cuando sea posible
+exec cage -d -- "$(readlink -f "$0")" --inner

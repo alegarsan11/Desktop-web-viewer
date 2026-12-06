@@ -1,0 +1,4 @@
+# systemd-sysusers: usuario sin login para cage, la aplicación y el servicio
+u desktop-viewer - "desktop-viewer (kiosco remoto)" /var/lib/desktop-viewer /usr/sbin/nologin
+m desktop-viewer render
+m desktop-viewer video

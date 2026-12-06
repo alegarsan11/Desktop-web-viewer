@@ -1,0 +1,8 @@
+# Configuración de desarrollo para scripts/run.sh: HTTP sin cifrar, solo localhost, sin autenticación.
+# Para probar desde una tablet en la LAN:  scripts/run.sh --bind 0.0.0.0:8090 -- <app>
+[server]
+bind = "127.0.0.1:8090"
+tls = false
+
+[auth]
+mode = "none"

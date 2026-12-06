@@ -1,0 +1,9 @@
+# desktop-viewer: acceso a la entrada virtual sin dar acceso a la real.
+#
+# El servicio (usuario desktop-viewer) crea los dispositivos con /dev/uinput. Se añade una ACL en lugar
+# de cambiar el grupo para no quitar el acceso a quien ya lo tuviera (grupo input, ydotool...).
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", RUN+="/usr/bin/env setfacl -m g:desktop-viewer:rw /dev/uinput"
+
+# Los dispositivos virtuales del visor son del grupo desktop-viewer: cage (que corre como ese usuario)
+# los abre; los teclados/ratones reales siguen siendo root:input y cage no puede leerlos.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="desktop-viewer *", GROUP="desktop-viewer", MODE="0660"

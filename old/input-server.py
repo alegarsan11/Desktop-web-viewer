@@ -24,7 +24,7 @@ from Xlib import X, XK, display as xdisplay
 from Xlib.ext import xtest
 
 HERE = Path(__file__).resolve().parent
-WEB_DIR = HERE.parent / "web"   # remote.html vive en web/ (este script, en server/)
+WEB_DIR = HERE   # pila antigua: remote.html está junto a este script, en old/
 
 # JS KeyboardEvent.key  ->  X keysym name
 SPECIAL_KEYS = {

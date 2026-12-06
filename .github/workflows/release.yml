@@ -1,0 +1,47 @@
+name: Release
+
+# git tag v0.1.0 && git push origin v0.1.0  ->  publica el binario y su sha256.
+# Después, copia el sha256 en scripts/versions.env (DV_SHA256_X86_64) para que install.sh lo descargue.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de compilación
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates curl build-essential pkgconf \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
+      - name: Toolchain fijado
+        run: |
+          . scripts/versions.env
+          curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"
+          echo "${RUSTUP_SHA256_X86_64}  /tmp/rustup-init" | sha256sum -c -
+          chmod +x /tmp/rustup-init && /tmp/rustup-init -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Comprobar que la etiqueta coincide con DV_VERSION
+        run: |
+          . scripts/versions.env
+          [ "v${DV_VERSION}" = "${GITHUB_REF_NAME}" ] || { echo "La etiqueta ${GITHUB_REF_NAME} no coincide con DV_VERSION=${DV_VERSION}"; exit 1; }
+      - name: Compilar
+        working-directory: service
+        run: cargo build --release --locked
+      - name: Empaquetar
+        run: |
+          . scripts/versions.env
+          name="desktop-viewer-${DV_VERSION}-x86_64-linux.tar.gz"
+          tar -czf "$name" -C service/target/release desktop-viewer
+          sha256sum "$name" | tee "$name.sha256"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop-viewer-*-x86_64-linux.tar.gz
+            desktop-viewer-*-x86_64-linux.tar.gz.sha256

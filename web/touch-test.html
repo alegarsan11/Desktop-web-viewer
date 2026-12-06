@@ -23,7 +23,7 @@
 <div id="log" class="box"></div>
 <div id="help" class="box">Rueda = zoom en el cursor
 Arrastrar (cualquier botón) = mover
-Dos dedos = pellizco (zoom) + mover
+Dos dedos = pellizco (zoom) + girar + mover
 Tecla R o botón = reiniciar</div>
 <button id="reset">Reiniciar</button>
 
@@ -39,15 +39,30 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-// View: screen = world * s + (x, y)
-const view = { s: 1, x: 0, y: 0 };
+// View: screen = R(r) * world * s + (x, y)
+const view = { s: 1, r: 0, x: 0, y: 0 };
+const toScreen = (wx, wy) => {
+  const c = Math.cos(view.r) * view.s, n = Math.sin(view.r) * view.s;
+  return { x: view.x + c * wx - n * wy, y: view.y + n * wx + c * wy };
+};
+const toWorld = (sx, sy) => {
+  const dx = (sx - view.x) / view.s, dy = (sy - view.y) / view.s, c = Math.cos(view.r), n = Math.sin(view.r);
+  return { x: c * dx + n * dy, y: -n * dx + c * dy };
+};
 const ptrs = new Map();            // pointerId -> {x, y, t, b}
-let hover = null, maxPtrs = 0, lastWheel = '-', lastType = '-', log = [];
+let hover = null, maxPtrs = 0, maxRot = 0, lastWheel = '-', lastType = '-', log = [];
 const cnt = { down:0, up:0, move:0, cancel:0, wheel:0, click:0, dblclick:0, ctxmenu:0, touchstart:0, key:0 };
 
 const note = m => { log.push(new Date().toLocaleTimeString('es', { hour12:false }) + '  ' + m); if (log.length > 12) log.shift(); };
 const dist = p => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
 const mid  = p => ({ x:(p[0].x + p[1].x) / 2, y:(p[0].y + p[1].y) / 2 });
+const ang  = p => Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
+const deg  = r => (r * 180 / Math.PI).toFixed(1);
+
+function rotateAt(px, py, a) {
+  const c = Math.cos(a), n = Math.sin(a), dx = view.x - px, dy = view.y - py;
+  view.x = px + c * dx - n * dy; view.y = py + n * dx + c * dy; view.r += a;
+}
 
 function zoomAt(px, py, k) {
   const ns = Math.min(200, Math.max(0.05, view.s * k));
@@ -56,7 +71,7 @@ function zoomAt(px, py, k) {
   view.y = py - (py - view.y) * k;
   view.s = ns;
 }
-function reset() { view.s = 1; view.x = W / 2; view.y = H / 2; maxPtrs = 0; for (const k in cnt) cnt[k] = 0; log = []; draw(); }
+function reset() { view.s = 1; view.r = 0; view.x = W / 2; view.y = H / 2; maxPtrs = 0; maxRot = 0; for (const k in cnt) cnt[k] = 0; log = []; draw(); }
 
 // ---------- Pointer events (mouse, pen and touch) ----------
 cv.addEventListener('pointerdown', e => {
@@ -75,10 +90,16 @@ cv.addEventListener('pointermove', e => {
   const before = two ? two.map(q => q === p ? { x:p.x, y:p.y } : { x:q.x, y:q.y }) : null;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY; p.b = e.buttons;
-  if (two) {                                    // pinch + two-finger pan
+  if (two) {                                    // pinch + rotation + two-finger pan
     const d0 = dist(before), d1 = dist(two), m0 = mid(before), m1 = mid(two);
     view.x += m1.x - m0.x; view.y += m1.y - m0.y;
     if (d0 > 0) zoomAt(m1.x, m1.y, d1 / d0);
+    if (d0 > 0 && d1 > 0) {
+      let a = ang(two) - ang(before);
+      a = Math.atan2(Math.sin(a), Math.cos(a));  // a [-π, π]
+      rotateAt(m1.x, m1.y, a);
+      maxRot = Math.max(maxRot, Math.abs(view.r));
+    }
   } else if (p.t !== 'mouse' || e.buttons) {    // one finger / any mouse button held: pan
     view.x += dx; view.y += dy;
   }
@@ -115,24 +136,22 @@ function draw() {
   let step = 100;
   while (step * view.s < 40) step *= 2;
   while (step * view.s > 160) step /= 2;
-  const x0 = Math.floor((-view.x / view.s) / step) * step, x1 = (W - view.x) / view.s;
-  const y0 = Math.floor((-view.y / view.s) / step) * step, y1 = (H - view.y) / view.s;
+  const c = toWorld(W / 2, H / 2), rad = Math.hypot(W, H) / 2 / view.s;
+  const x0 = Math.floor((c.x - rad) / step) * step, x1 = c.x + rad;
+  const y0 = Math.floor((c.y - rad) / step) * step, y1 = c.y + rad;
   ctx.lineWidth = 1; ctx.font = '11px ui-monospace, monospace'; ctx.textBaseline = 'top';
+  const line = (a, b, col) => { ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
   for (let wx = x0; wx <= x1; wx += step) {
-    const sx = wx * view.s + view.x;
-    ctx.strokeStyle = wx === 0 ? '#5b7fa8' : '#243040';
-    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
-    ctx.fillStyle = '#5d7a99'; ctx.fillText(String(+wx.toFixed(2)), sx + 3, 3);
+    line(toScreen(wx, y0), toScreen(wx, y1), wx === 0 ? '#5b7fa8' : '#243040');
+    const l = toScreen(wx, c.y); ctx.fillStyle = '#5d7a99'; ctx.fillText(String(+wx.toFixed(2)), l.x + 3, l.y + 3);
   }
   for (let wy = y0; wy <= y1; wy += step) {
-    const sy = wy * view.s + view.y;
-    ctx.strokeStyle = wy === 0 ? '#5b7fa8' : '#243040';
-    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
-    ctx.fillStyle = '#5d7a99'; ctx.fillText(String(+wy.toFixed(2)), 3, sy + 3);
+    line(toScreen(x0, wy), toScreen(x1, wy), wy === 0 ? '#5b7fa8' : '#243040');
+    const l = toScreen(c.x, wy); ctx.fillStyle = '#5d7a99'; ctx.fillText(String(+wy.toFixed(2)), l.x + 3, l.y + 3);
   }
   // fixed-size markers at world coordinates
   for (const [mx, my, name] of MARKERS) {
-    const sx = mx * view.s + view.x, sy = my * view.s + view.y;
+    const { x: sx, y: sy } = toScreen(mx, my);
     ctx.fillStyle = '#f2b84b'; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, 7); ctx.fill();
     ctx.fillStyle = '#f2d99b'; ctx.fillText(name, sx + 11, sy - 6);
   }
@@ -157,7 +176,9 @@ function draw() {
   }
   // HUD
   document.getElementById('hud').textContent =
-    `zoom: ${view.s.toFixed(2)}x   centro: (${((W/2 - view.x)/view.s).toFixed(0)}, ${((H/2 - view.y)/view.s).toFixed(0)})\n` +
+    `zoom: ${view.s.toFixed(2)}x   rotación: ${deg(view.r)}° (máx ${deg(maxRot)}°)   centro: (${c.x.toFixed(0)}, ${c.y.toFixed(0)})\n` +
+    `API táctil del navegador: maxTouchPoints=${navigator.maxTouchPoints}  ontouchstart=${'ontouchstart' in window}  ` +
+    `any-pointer:coarse=${matchMedia('(any-pointer: coarse)').matches}\n` +
     `punteros activos: ${ptrs.size}   máximo simultáneo: ${maxPtrs}   último tipo: ${lastType}\n` +
     `pointerdown=${cnt.down} up=${cnt.up} cancel=${cnt.cancel} move=${cnt.move}\n` +
     `wheel=${cnt.wheel}  click=${cnt.click}  dblclick=${cnt.dblclick}  contextmenu=${cnt.ctxmenu}\n` +

@@ -1,0 +1,6 @@
+# DHCP en cualquier interfaz cableada (nombres predecibles enp*/eno* o eth*)
+[Match]
+Name=en* eth*
+
+[Network]
+DHCP=yes

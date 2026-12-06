@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# dv-webapp URL — muestra una web como si fuera una aplicación: a pantalla completa, sin barra de direcciones,
+# pestañas ni menús, y con la sesión (cookies, almacenamiento) persistente entre reinicios.
+# Lo lanza dv-compositor dentro de cage cuando está definida DV_URL.
+#
+#   DV_WEB_ENGINE   auto (por defecto: cog → chromium → firefox) | cog | chromium | firefox
+#
+# cog (WPE WebKit) es el motor recomendado: hecho para embebido y quioscos, sin interfaz propia y mucho más
+# ligero que un navegador de escritorio. Los datos de cada motor quedan en $XDG_DATA_HOME (o ~/.local/share).
+set -euo pipefail
+
+url="${1:?Uso: dv-webapp URL}"
+engine="${DV_WEB_ENGINE:-auto}"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+
+chromium_bin() {
+  local b
+  for b in chromium chromium-browser google-chrome-stable google-chrome; do
+    command -v "$b" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+if [[ "$engine" == auto ]]; then
+  # cog usa la plataforma Wayland: con DV_X11_ONLY=1 (sin WAYLAND_DISPLAY) se pasa al siguiente motor
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v cog >/dev/null 2>&1; then engine=cog
+  elif chromium_bin >/dev/null; then engine=chromium
+  elif command -v firefox >/dev/null 2>&1; then engine=firefox
+  else echo "dv-webapp: no hay ningún motor web (cog, chromium o firefox)" >&2; exit 1
+  fi
+fi
+echo "dv-webapp: $engine → $url" >&2
+
+case "$engine" in
+  cog)
+    # Cookies en $data/cog/cookies.sqlite; el resto de datos web en $data/cog. Si el proceso web cae, se relanza.
+    mkdir -p "$data/cog"
+    exec cog --platform=wl --cookie-store=no-third-party --cookie-jar=sqlite \
+         --webprocess-failure=restart "$url"
+    ;;
+
+  chromium)
+    bin="$(chromium_bin)" || { echo "dv-webapp: falta chromium" >&2; exit 1; }
+    ozone=wayland; [[ -n "${WAYLAND_DISPLAY:-}" ]] || ozone=x11
+    prof="$data/dv-chromium"; mkdir -p "$prof"
+    # Tras un cierre brusco (cage reiniciado), Chromium no debe ofrecer "restaurar páginas"
+    [[ -f "$prof/Default/Preferences" ]] && sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$prof/Default/Preferences"
+    # --app y --kiosk: sin barra ni pestañas · --touch-events: API táctil siempre activa para las páginas
+    # · --disable-pinch y sin deslizar para "atrás": los gestos son de la página, no del navegador
+    # · el resto apaga los servicios en segundo plano (sincronización, actualizaciones, traducción, informes)
+    exec "$bin" --ozone-platform="$ozone" --user-data-dir="$prof" --app="$url" --kiosk \
+         --touch-events=enabled --disable-pinch --overscroll-history-navigation=0 \
+         --no-first-run --no-default-browser-check --noerrdialogs --disable-session-crashed-bubble \
+         --disable-infobars --disable-background-networking --disable-component-update --disable-sync \
+         --disable-extensions --disable-default-apps --disable-breakpad --password-store=basic \
+         --check-for-update-interval=31536000 \
+         --disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,TouchpadOverscrollHistoryNavigation
+    ;;
+
+  firefox)
+    command -v firefox >/dev/null 2>&1 || { echo "dv-webapp: falta firefox" >&2; exit 1; }
+    prof="$data/dv-firefox"; mkdir -p "$prof"
+    # Preferencias de quiosco: sin asistentes, telemetría, actualizaciones ni restauración de sesión
+    cat >"$prof/user.js" <<'EOF'
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.healthreport.uploadEnabled", false);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("app.update.auto", false);
+user_pref("extensions.update.enabled", false);
+user_pref("dom.w3c_touch_events.enabled", 1);
+user_pref("browser.gesture.swipe.left", "");
+user_pref("browser.gesture.swipe.right", "");
+EOF
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] && export MOZ_ENABLE_WAYLAND=1
+    exec firefox --kiosk --no-remote --profile "$prof" "$url"
+    ;;
+
+  *)
+    echo "dv-webapp: DV_WEB_ENGINE desconocido: $engine (auto, cog, chromium o firefox)" >&2
+    exit 1
+    ;;
+esac

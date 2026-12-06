@@ -1,0 +1,6 @@
+[Unit]
+Description=desktop-viewer: aplicación headless (cage) + streaming WebRTC con control táctil
+Wants=desktop-viewer-compositor.service desktop-viewer.service desktop-viewer-tls.service
+
+[Install]
+WantedBy=multi-user.target

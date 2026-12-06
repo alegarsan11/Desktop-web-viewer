@@ -1,0 +1,17 @@
+[Unit]
+Description=desktop-viewer: certificado autofirmado inicial (solo si no hay ninguno)
+ConditionPathExists=!/etc/desktop-viewer/tls/cert.pem
+Before=desktop-viewer.service
+PartOf=desktop-viewer.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0027
+ExecStart=/bin/sh -c 'set -e; d=/etc/desktop-viewer/tls; mkdir -p "$d"; h=$(cat /etc/hostname 2>/dev/null || echo desktop-viewer); \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -subj "/CN=$h" \
+  -addext "subjectAltName=DNS:$h,DNS:localhost,IP:127.0.0.1" -keyout "$d/key.pem" -out "$d/cert.pem"; \
+  chown -R root:desktop-viewer "$d"; chmod 0750 "$d"; chmod 0640 "$d/key.pem"; chmod 0644 "$d/cert.pem"'
+
+[Install]
+WantedBy=desktop-viewer.target

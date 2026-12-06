@@ -1,0 +1,37 @@
+[Unit]
+Description=desktop-viewer: compositor headless (cage) con la aplicación
+Documentation=file://@DOCDIR@/despliegue.md
+PartOf=desktop-viewer.target
+# Después del servicio: la app arranca viendo ya la pantalla táctil virtual que crea desktop-viewer.service
+Wants=desktop-viewer.service
+After=systemd-user-sessions.service desktop-viewer.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=desktop-viewer
+Group=desktop-viewer
+SupplementaryGroups=render video
+# El socket Wayland vive aquí; se conserva entre reinicios para que el servicio de streaming lo reencuentre
+RuntimeDirectory=desktop-viewer
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=desktop-viewer
+Environment=HOME=/var/lib/desktop-viewer
+Environment=XDG_RUNTIME_DIR=/run/desktop-viewer
+# DV_APP (la aplicación) y opciones del compositor: ver /etc/desktop-viewer/app.env
+EnvironmentFile=/etc/desktop-viewer/app.env
+ExecStart=@LIBEXECDIR@/dv-compositor
+# Kiosco: si la aplicación termina (o cae), se vuelve a lanzar
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=no
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=desktop-viewer.target

@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_DESKTOP_VIEWER_PATH/package/desktop-viewer/Config.in"

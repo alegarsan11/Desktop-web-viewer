@@ -1,0 +1,35 @@
+# Configuración de desktop-viewer. Todos los campos son opcionales (este fichero muestra los valores por defecto).
+# Ruta habitual: /etc/desktop-viewer/config.toml   ·   Comprobar: desktop-viewer check-config --config <fichero>
+
+[server]
+bind = "0.0.0.0:8443"            # único puerto TCP expuesto (HTTPS + señalización)
+tls = true                       # false = HTTP sin cifrar (solo desarrollo)
+tls_cert = "/etc/desktop-viewer/tls/cert.pem"
+tls_key = "/etc/desktop-viewer/tls/key.pem"
+
+[video]
+width = 1920
+height = 1080
+fps = 60
+bitrate_kbps = 4000
+encoder = "auto"                 # auto | vah264enc | nvh264enc | v4l2h264enc | x264enc | openh264enc
+set_output_mode = true           # ajusta la salida del compositor a width x height
+
+[webrtc]
+udp_port_min = 50000             # rango UDP para el vídeo y el DataChannel: ábrelo en el cortafuegos
+udp_port_max = 50010
+stun_server = ""                 # p. ej. "stun://stun.example.com:3478" (vacío: suficiente en LAN)
+turn_server = ""                 # p. ej. "turn://usuario:clave@turn.example.com:3478"
+max_clients = 8
+
+[input]
+enabled = true
+max_rate = 1000.0                # mensajes de movimiento por segundo y cliente
+hide_cursor_after_secs = 3.0     # oculta el cursor tras N s sin ratón (con solo tacto no aparece); 0 = siempre visible
+
+[auth]
+mode = "none"                    # none (solo desarrollo) | jwt (token HS256 de la app que incrusta el visor)
+# secret_file = "/etc/desktop-viewer/jwt.secret"
+
+[embed]
+allowed_origins = []             # p. ej. ["https://panel.example.com"]; vacío = solo el propio origen

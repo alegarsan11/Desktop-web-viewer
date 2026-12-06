@@ -22,9 +22,9 @@
 
 set -euo pipefail
 
-WIDTH="${WIDTH:-1280}"
-HEIGHT="${HEIGHT:-720}"
-FPS="${FPS:-30}"
+WIDTH="${WIDTH:-1920}"
+HEIGHT="${HEIGHT:-1080}"
+FPS="${FPS:-60}"
 BITRATE="${BITRATE:-4000}"            # kbit/s
 ENCODER="${ENCODER:-x264enc}"         # x264enc | vah264enc | vaapih264enc | nvh264enc
 RENDER_NODE="${RENDER_NODE:-/dev/dri/renderD128}"

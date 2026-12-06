@@ -1,0 +1,11 @@
+# Configuración de la imagen. Antes de producción: certificado propio y auth.mode = "jwt".
+[server]
+bind = "0.0.0.0:8443"
+tls_cert = "/etc/desktop-viewer/tls/cert.pem"
+tls_key = "/etc/desktop-viewer/tls/key.pem"
+
+[video]
+encoder = "auto"
+
+[auth]
+mode = "none"

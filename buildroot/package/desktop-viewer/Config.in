@@ -1,0 +1,21 @@
+config BR2_PACKAGE_DESKTOP_VIEWER
+	bool "desktop-viewer"
+	depends on BR2_x86_64
+	depends on BR2_INIT_SYSTEMD
+	depends on BR2_PACKAGE_CAGE
+	depends on BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WEBRTC
+	select BR2_PACKAGE_ACL # setfacl en la regla udev de /dev/uinput
+	help
+	  Servicio único de desktop-viewer: captura la salida de cage
+	  (wlr-screencopy), la codifica en H.264 y la sirve por WebRTC;
+	  la entrada del navegador (multitouch, ratón, teclado) llega por
+	  un DataChannel y se inyecta con uinput.
+
+	  Se compila con el toolchain de Rust fijado en
+	  scripts/versions.env (lo prepara scripts/build-image.sh), no con
+	  el host-rust de Buildroot, que es más antiguo que el MSRV de las
+	  dependencias.
+
+comment "desktop-viewer necesita x86_64, systemd, cage y gst1-plugins-bad (webrtc)"
+	depends on !BR2_x86_64 || !BR2_INIT_SYSTEMD || !BR2_PACKAGE_CAGE || \
+		!BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WEBRTC

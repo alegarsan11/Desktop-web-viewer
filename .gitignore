@@ -1,0 +1,11 @@
+# Compilación
+service/target/
+# Certificados y secretos: nunca en el repositorio
+certs/
+*.pem
+*.key
+*.secret
+# Descargas de pruebas
+josm-tested.jar
+buildroot/output/
+buildroot/.cache/

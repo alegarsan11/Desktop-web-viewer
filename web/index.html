@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Visor remoto</title>
+<link rel="stylesheet" href="viewer.css">
+<script src="viewer.js" defer></script>
+</head>
+<body>
+<div id="stage" tabindex="0">
+  <video id="video" autoplay muted playsinline disablepictureinpicture></video>
+  <div id="status">Conectando…</div>
+  <pre id="hud" hidden></pre>
+</div>
+<nav id="toolbar">
+  <button id="btn-compat" type="button" title="Para apps sin soporte táctil: un dedo = ratón, pellizco = rueda">Modo compatibilidad</button>
+  <button id="btn-full" type="button" title="Pantalla completa">⛶</button>
+  <span id="badge" class="badge">—</span>
+</nav>
+</body>
+</html>

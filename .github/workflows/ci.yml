@@ -5,16 +5,71 @@ on:
   pull_request:
 
 jobs:
-  checks:
+  scripts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Sintaxis de los scripts bash
-        run: |
-          for f in weston/*.sh scripts/*.sh tests/*.sh; do bash -n "$f"; done
-      - name: ShellCheck (install.sh)
-        run: shellcheck scripts/install.sh
-      - name: Sintaxis de Python
-        run: python3 -m py_compile server/input-server.py
-      - name: Pruebas
+        run: for f in scripts/*.sh scripts/lib/*.sh scripts/lib/dv-compositor scripts/lib/dv-webapp tests/*.sh; do bash -n "$f"; done
+      - name: ShellCheck
+        run: shellcheck -x -P SCRIPTDIR --severity=warning scripts/*.sh scripts/lib/*.sh scripts/lib/dv-compositor scripts/lib/dv-webapp tests/*.sh
+      - name: Pruebas de los scripts
         run: bash tests/test_install.sh
+
+  rust:
+    runs-on: ubuntu-latest
+    # Misma base que las releases: Debian 13 (glibc más antigua del conjunto soportado)
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de compilación
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates curl build-essential pkgconf \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+      - name: Toolchain fijado (rustup con sha256 de versions.env)
+        run: |
+          . scripts/versions.env
+          curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"
+          echo "${RUSTUP_SHA256_X86_64}  /tmp/rustup-init" | sha256sum -c -
+          chmod +x /tmp/rustup-init && /tmp/rustup-init -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Formato
+        working-directory: service
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: service
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Pruebas
+        working-directory: service
+        run: cargo test --locked
+      - name: Licencias de las dependencias (compatibles con Apache-2.0)
+        working-directory: service
+        run: |
+          . ../scripts/versions.env
+          cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked --quiet
+          cargo deny --log-level error check licenses
+
+  # Los nombres de paquete existen en cada distribución soportada (sin instalar nada)
+  packages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:trixie
+          - ubuntu:26.04
+          - opensuse/tumbleweed
+          - registry.opensuse.org/opensuse/leap:16.0
+          - archlinux:latest
+    container: ${{ matrix.image }}
+    steps:
+      - name: Preparar el gestor de paquetes
+        run: |
+          if command -v pacman >/dev/null; then pacman -Sy --noconfirm >/dev/null
+          elif command -v zypper >/dev/null; then zypper -n refresh >/dev/null && zypper -n install -y tar gzip >/dev/null
+          fi
+      - uses: actions/checkout@v4
+      - name: install.sh --check-packages
+        run: bash scripts/install.sh --check-packages

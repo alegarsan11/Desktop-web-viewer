@@ -1,0 +1,50 @@
+[Unit]
+Description=desktop-viewer: captura, WebRTC y entrada táctil (uinput)
+Documentation=file://@DOCDIR@/despliegue.md
+PartOf=desktop-viewer.target
+# Sin BindsTo: si el compositor se reinicia, el servicio se reconecta solo (y reaplica la resolución)
+Wants=desktop-viewer-compositor.service desktop-viewer-tls.service
+After=desktop-viewer-tls.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=desktop-viewer
+Group=desktop-viewer
+SupplementaryGroups=render video
+RuntimeDirectory=desktop-viewer
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+Environment=XDG_RUNTIME_DIR=/run/desktop-viewer
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=RUST_LOG=info
+ExecStart=@BINDIR@/desktop-viewer --config /etc/desktop-viewer/config.toml run
+Restart=on-failure
+RestartSec=2
+# El servicio solo "late" si el pipeline avanza: un bloqueo provoca reinicio
+WatchdogSec=15
+TimeoutStopSec=10
+# Endurecimiento (necesita /dev/uinput y /dev/dri, así que sin PrivateDevices)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/run/desktop-viewer
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=desktop-viewer.target
