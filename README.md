@@ -39,19 +39,48 @@ una app 3D iría lenta. Por eso la versión final usa Weston con renderer GL sob
 
 ## 2. Archivos
 
-Deben estar **en la misma carpeta** (salvo `viewer.html`, que es independiente):
+El proyecto se organiza por carpetas (`unido.sh` busca el servidor en `../server/`, así que
+conviene no separarlas):
 
-| Archivo | Para qué sirve |
+| Ruta | Para qué sirve |
 |---|---|
-| `weston-gpu-mediamtx.sh` | Script principal: arranca todo |
-| `input-server.py` | Recibe eventos del navegador y los inyecta en X. También sirve `remote.html` |
-| `remote.html` | Interfaz web: vídeo + control de ratón/teclado |
-| `viewer.html` | Solo visor del vídeo (sin control) |
-| `weston-to-mediamtx.sh` | Primera versión con Xvfb (obsoleta, sin GPU 3D) |
+| `weston/unido.sh` | Script principal: arranca todo |
+| `server/input-server.py` | Recibe eventos del navegador y los inyecta en X. También sirve `web/remote.html` |
+| `web/remote.html` | Interfaz web: vídeo + control de ratón/teclado |
+| `web/touch-test.html` | Página de prueba para entrada táctil |
+| `scripts/install.sh` | Instalador de dependencias y MediaMTX |
+| `scripts/test.sh` | Lanzador rápido de pruebas (JOSM, WorldWind, glxgears, web) |
+| `tests/` | Pruebas automáticas de `install.sh` |
+| `certs/auto.crt` | Certificado (lo genera MediaMTX) |
+| `docs/` | Imágenes de la documentación |
+| `old/` | Versiones antiguas, solo como copia |
 
 ---
 
 ## 3. Requisitos
+
+### Instalación automática (Debian/Ubuntu, openSUSE, Arch)
+
+```bash
+scripts/install.sh            # paquetes + MediaMTX (pide sudo)
+scripts/install.sh --user     # MediaMTX en ~/.local/bin
+scripts/install.sh --check    # solo diagnóstico, no instala nada
+weston/unido.sh glxgears      # prueba
+```
+
+El script detecta la distro, instala las dependencias y termina con un diagnóstico.
+**MediaMTX** se instala en las tres distros desde la release oficial de GitHub, con
+verificación SHA256: no está en los repos de Debian ni de openSUSE y en Arch solo existe en
+el AUR (alternativa manual: `yay -S mediamtx-bin`). Versión concreta: `MEDIAMTX_VERSION=v1.x.y scripts/install.sh`.
+
+| Distro | Limitaciones a tener en cuenta |
+|---|---|
+| Debian / Ubuntu | Debian 12 trae Weston 11 (sin backend PipeWire, hace falta ≥ 12): usa Debian 13, Ubuntu reciente o backports |
+| openSUSE | `x264enc` suele estar solo en Packman (patentes); si no lo añades, usa `ENCODER=vah264enc` o `nvh264enc`. Los nombres de paquete no están verificados en todas las versiones: el diagnóstico final indica lo que falte |
+| Arch | Si ya tienes `jdk-openjdk`, el script no instala otro Java para evitar conflictos |
+
+En todas: tu usuario debe estar en los grupos `render`/`video` (`sudo usermod -aG render,video $USER`
+y reiniciar sesión).
 
 ### Arch Linux
 
@@ -92,27 +121,27 @@ Si falta alguna, el script **se salta el servidor de entrada** y solo muestra
 ## 4. Uso
 
 ```bash
-chmod +x unido.sh input-server.py
+chmod +x weston/unido.sh server/input-server.py scripts/*.sh
 ```
 
 ### Apps de prueba
 
 ```bash
 # 1) Un .jar normal (el script lo ejecuta con `java -Djava.awt.headless=false -jar`)
-./unido.sh ./josm-tested.jar
+weston/unido.sh ./josm-tested.jar
 
 # 2) WorldWind (globo 3D de la NASA): lanzar desde la carpeta extraída
 cd ~/WorldWindJava-2.2.1
-X11_ONLY=1 /ruta/a/unido.sh sh run-demo.bash
+X11_ONLY=1 /ruta/a/weston/unido.sh sh run-demo.bash
 
 # 3) Prueba de GPU sencilla
-./unido.sh glxgears
+weston/unido.sh glxgears
 ```
 
 ### Con depuración activada
 
 ```bash
-INPUT_DEBUG=1 X11_ONLY=1 ./unido.sh sh run-demo.bash
+INPUT_DEBUG=1 X11_ONLY=1 weston/unido.sh sh run-demo.bash
 ```
 
 ### Qué debe mostrar la terminal
@@ -177,7 +206,7 @@ Parámetros opcionales de la página: `?host=`, `?path=`, `?webrtc=`, `?input=`,
 | `NODE_MATCH` | `weston\|pipewire` | Expresión para localizar el nodo PipeWire de Weston |
 | `STREAM_PATH` | `desktop` | Nombre del stream en MediaMTX |
 
-Ejemplo con más calidad: `WIDTH=1920 HEIGHT=1080 FPS=60 BITRATE=8000 ENCODER=nvh264enc ./unido.sh ...`
+Ejemplo con más calidad: `WIDTH=1920 HEIGHT=1080 FPS=60 BITRATE=8000 ENCODER=nvh264enc weston/unido.sh ...`
 
 ---
 
@@ -228,7 +257,7 @@ servidor X de Weston:
 Con el script y la app en marcha, en otra terminal:
 
 ```bash
-python3 input-server.py --display "$(cat /tmp/weston-xdisplay)" --selftest
+python3 server/input-server.py --display "$(cat /tmp/weston-xdisplay)" --selftest
 ```
 
 Mueve el puntero al centro y hace clic. Si la app reacciona, el fallo está en el
@@ -245,7 +274,7 @@ cat /tmp/weston-input.log
 Se puede arrancar a mano (con Weston y la app ya en marcha):
 
 ```bash
-python3 input-server.py --display "$(cat /tmp/weston-xdisplay)" --debug
+python3 server/input-server.py --display "$(cat /tmp/weston-xdisplay)" --debug
 ```
 
 ### E. Fluidez (tirones)
@@ -280,7 +309,7 @@ identificar cada nodo:
 for d in /dev/dri/renderD*; do echo -n "$d: "; udevadm info -q property -n $d | grep ID_PATH=; done
 ```
 
-Para codificar con la GPU: `gst-inspect-1.0 nvh264enc` y luego `ENCODER=nvh264enc ./unido.sh ...`
+Para codificar con la GPU: `gst-inspect-1.0 nvh264enc` y luego `ENCODER=nvh264enc weston/unido.sh ...`
 (`nvidia-smi dmon -s u` muestra la columna `enc` con uso).
 
 ---
@@ -345,11 +374,11 @@ El puerto 8090 permite **controlar la app** a quien pueda llegar a él.
 
 ```bash
 # Arranque normal
-./unido.sh ./miapp.jar
+weston/unido.sh ./miapp.jar
 
 # Arranque con depuración y WorldWind
 cd ~/WorldWindJava-2.2.1
-INPUT_DEBUG=1 X11_ONLY=1 /ruta/a/unido.sh sh run-demo.bash
+INPUT_DEBUG=1 X11_ONLY=1 /ruta/a/weston/unido.sh sh run-demo.bash
 
 # Abrir en el navegador
 http://localhost:8090/?debug=1
@@ -357,7 +386,7 @@ http://localhost:8090/?debug=1
 # Diagnóstico
 ss -ltnp | grep 8090
 cat /tmp/weston-input.log /tmp/weston-app.log /tmp/weston-run.log
-python3 input-server.py --display "$(cat /tmp/weston-xdisplay)" --selftest
+python3 server/input-server.py --display "$(cat /tmp/weston-xdisplay)" --selftest
 ```
 ## 14. Cosas posibles
    Ver en diferentes dispositivos y controlar desde los diferentes dispositivos, además de ver lo que hace una persona en remotoç
@@ -372,7 +401,7 @@ GPL + exception	1
 Proprietary	2
 Total	16
 
-![alt text](image.png)
+![alt text](docs/image.png)
 
 ## 16. Challenge
    It works fine but if you see I'm using acceleration by HW with nvidia drivers (renderer gl) to check with intel integrated
@@ -381,7 +410,7 @@ Total	16
 ## 17. Final test touch (Mismo uso que una app pero para navegador) 
    ### Firefox
 mkdir -p /tmp/ff-weston
-X11_ONLY=1 ./unido.sh firefox --no-remote --profile /tmp/ff-weston file:///ruta/a/touch-test.html or Final use website
+X11_ONLY=1 weston/unido.sh firefox --no-remote --profile /tmp/ff-weston file:///ruta/a/web/touch-test.html or Final use website
 
 ### o Chromium
-X11_ONLY=1 ./unido.sh chromium --user-data-dir=/tmp/chr-weston --ozone-platform=x11 file:///ruta/a/touch-test.html or Final use website
+X11_ONLY=1 weston/unido.sh chromium --user-data-dir=/tmp/chr-weston --ozone-platform=x11 file:///ruta/a/web/touch-test.html or Final use website

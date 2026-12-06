@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis de los scripts bash
+        run: |
+          for f in weston/*.sh scripts/*.sh tests/*.sh; do bash -n "$f"; done
+      - name: ShellCheck (install.sh)
+        run: shellcheck scripts/install.sh
+      - name: Sintaxis de Python
+        run: python3 -m py_compile server/input-server.py
+      - name: Pruebas
+        run: bash tests/test_install.sh

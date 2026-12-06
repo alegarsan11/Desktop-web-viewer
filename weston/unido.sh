@@ -32,6 +32,10 @@ WL_SOCKET="${WL_SOCKET:-wl-capture}"
 STREAM_PATH="${STREAM_PATH:-desktop}"
 RTSP_PORT="${RTSP_PORT:-8554}"
 MEDIAMTX_BIN="${MEDIAMTX_BIN:-mediamtx}"
+# install.sh --user lo deja en ~/.local/bin, que puede no estar en el PATH
+if ! command -v "$MEDIAMTX_BIN" >/dev/null 2>&1 && [[ -x "$HOME/.local/bin/mediamtx" ]]; then
+  MEDIAMTX_BIN="$HOME/.local/bin/mediamtx"
+fi
 MEDIAMTX_CONF="${MEDIAMTX_CONF:-}"
 NODE_MATCH="${NODE_MATCH:-weston|pipewire}"   # regex to find Weston's PipeWire node
 
@@ -160,7 +164,7 @@ if [[ $# -gt 0 ]]; then
 
   # ---------- Browser control: inject mouse/keyboard into Weston's Xwayland only ----------
   echo "$XDISP" >/tmp/weston-xdisplay
-  INPUT_SERVER="$(dirname "$(readlink -f "$0")")/input-server.py"
+  INPUT_SERVER="$(dirname "$(readlink -f "$0")")/../server/input-server.py"
   if [[ "${INPUT:-1}" == "1" && -f "$INPUT_SERVER" ]]; then
     if python3 -c 'import Xlib, aiohttp' 2>/dev/null; then
       log "Starting input server on port ${INPUT_PORT:-8090}..."

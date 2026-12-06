@@ -1,27 +1,28 @@
 #!/usr/bin/env bash
-# probar.sh - lanzador rápido de pruebas sobre el script principal.
+# test.sh - lanzador rápido de pruebas sobre el script principal.
 #
 # Uso:
-#   ./probar.sh josm         # editor de mapas 2D (descarga josm-tested.jar si falta)
-#   ./probar.sh worldwind    # globo 3D de la NASA (demo run-demo.bash)
-#   ./probar.sh gears        # glxgears (prueba mínima de GPU)
-#   ./probar.sh web [URL]    # Firefox dentro de Weston (por defecto Google Maps)
+#   scripts/test.sh josm         # editor de mapas 2D (descarga josm-tested.jar si falta)
+#   scripts/test.sh worldwind    # globo 3D de la NASA (demo run-demo.bash)
+#   scripts/test.sh gears        # glxgears (prueba mínima de GPU)
+#   scripts/test.sh web [URL]    # Firefox dentro de Weston (por defecto Google Maps)
 #
 # Variables opcionales:
-#   MAIN=./unido.sh          script principal (por defecto: unido.sh o weston-gpu-to-mediamtx.sh)
+#   MAIN=weston/unido.sh     script principal (por defecto: weston/unido.sh)
 #   WW_DIR=~/WorldWindJava-2.2.1   carpeta de WorldWind ya extraída
 #   Cualquiera de las del script principal: FPS=60 ENCODER=nvh264enc ...
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"   # scripts/
+ROOT="$(dirname "$HERE")"
 log() { printf '\033[1;34m[*]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[!]\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- Script principal ---
 MAIN="${MAIN:-}"
 if [[ -z "$MAIN" ]]; then
-  for c in "$HERE/unido.sh" "$HERE/weston-gpu-to-mediamtx.sh"; do
+  for c in "$ROOT/weston/unido.sh"; do
     [[ -f "$c" ]] && { MAIN="$c"; break; }
   done
 fi
@@ -33,7 +34,7 @@ export INPUT_DEBUG="${INPUT_DEBUG:-1}"
 
 case "${1:-}" in
   josm)
-    JAR="$HERE/josm-tested.jar"
+    JAR="$ROOT/josm-tested.jar"
     if [[ ! -f "$JAR" ]]; then
       log "Descargando JOSM..."
       if command -v curl >/dev/null; then
@@ -51,7 +52,7 @@ case "${1:-}" in
   worldwind)
     WW_DIR="${WW_DIR:-}"
     if [[ -z "$WW_DIR" ]]; then
-      for d in "$HOME"/WorldWindJava* "$HERE"/WorldWindJava*; do
+      for d in "$HOME"/WorldWindJava* "$ROOT"/WorldWindJava*; do
         [[ -f "$d/run-demo.bash" ]] && { WW_DIR="$d"; break; }
       done
     fi
@@ -69,7 +70,7 @@ case "${1:-}" in
     ;;
 
   web|firefox|maps)
-    # Firefox dentro de Weston. Por defecto abre Google Maps; otra URL: ./probar.sh web https://...
+    # Firefox dentro de Weston. Por defecto abre Google Maps; otra URL: scripts/test.sh web https://...
     command -v firefox >/dev/null || die "Falta firefox (sudo pacman -S firefox)"
     URL="${2:-https://www.google.com/maps}"
     # https://earth3dmap.com/3d-globe/ Interactive 3d map

@@ -24,6 +24,7 @@ from Xlib import X, XK, display as xdisplay
 from Xlib.ext import xtest
 
 HERE = Path(__file__).resolve().parent
+WEB_DIR = HERE.parent / "web"   # remote.html vive en web/ (este script, en server/)
 
 # JS KeyboardEvent.key  ->  X keysym name
 SPECIAL_KEYS = {
@@ -192,7 +193,7 @@ def main():
         return
 
     async def index(_):
-        return web.FileResponse(HERE / "remote.html")
+        return web.FileResponse(WEB_DIR / "remote.html")
 
     async def ws_handler(request):
         if args.token and request.query.get("token") != args.token:
