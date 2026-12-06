@@ -6,7 +6,6 @@
 #   scripts/run.sh [opciones] -- APLICACIÓN [ARGS...]
 #   scripts/run.sh [opciones] --web URL                   (una web como aplicación: sin barra ni pestañas)
 #   scripts/run.sh --web https://www.openstreetmap.org --engine chromium
-#   scripts/run.sh -- weston-terminal
 #   scripts/run.sh -- ./josm-tested.jar                    (un .jar se lanza con java -jar, siempre por X11)
 #   scripts/run.sh --bind 0.0.0.0:8090 -- chromium --ozone-platform=wayland https://example.org
 #
@@ -203,7 +202,7 @@ fi
 # solo activa la API táctil de las páginas si la había al arrancar).
 log "Arrancando cage con: ${APP[*]}"
 "${AS[@]}" env -i PATH="$PATH" HOME="$RUN_HOME" XDG_RUNTIME_DIR="$RUNDIR" LANG="${LANG:-C.UTF-8}" \
-  DV_APP="$DV_APP" DV_URL="$DV_URL" DV_WEB_ENGINE="$DV_WEB_ENGINE" DV_X11_ONLY="${DV_X11_ONLY:-${X11_ONLY:-0}}" WLR_RENDER_DRM_DEVICE="$RENDER" \
+  DV_APP="$DV_APP" DV_URL="$DV_URL" DV_WEB_ENGINE="$DV_WEB_ENGINE" DV_X11_ONLY="${DV_X11_ONLY:-0}" WLR_RENDER_DRM_DEVICE="$RENDER" \
   "$RUNDIR/dv-compositor" >"$LOGDIR/compositor.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 75); do

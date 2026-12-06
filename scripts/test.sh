@@ -4,14 +4,12 @@
 # Uso:
 #   scripts/test.sh touch        # página de prueba multitouch (como aplicación web): dedos, pellizco, rotación
 #   scripts/test.sh josm         # editor de mapas 2D en Java (descarga josm-tested.jar si falta)
-#   scripts/test.sh worldwind    # globo 3D de la NASA (demo run-demo.bash)
 #   scripts/test.sh gears        # glxgears (prueba mínima de GPU)
 #   scripts/test.sh web [URL]    # una web como aplicación, sin barra ni pestañas (por defecto Google Maps)
 #
 # Opciones de run.sh antes del nombre de la prueba se pasan tal cual, p. ej.:
 #   scripts/test.sh --bind 0.0.0.0:8090 touch
 #   scripts/test.sh --engine firefox web https://www.openstreetmap.org
-# Variables: WW_DIR=~/WorldWindJava-2.2.1
 
 set -euo pipefail
 
@@ -53,21 +51,6 @@ case "${1:-}" in
     exec "$RUN" "${OPTS[@]}" -- "$JAR"
     ;;
 
-  worldwind)
-    WW_DIR="${WW_DIR:-}"
-    if [[ -z "$WW_DIR" ]]; then
-      for d in "$HOME"/WorldWindJava* "$ROOT"/WorldWindJava*; do
-        [[ -f "$d/run-demo.bash" ]] && { WW_DIR="$d"; break; }
-      done
-    fi
-    [[ -n "$WW_DIR" && -f "$WW_DIR/run-demo.bash" ]] || \
-      die "No encuentro WorldWind. Descarga y extrae la release desde https://github.com/NASAWorldWind/WorldWindJava/releases/latest y usa WW_DIR=/ruta"
-    log "WorldWind en: $WW_DIR"
-    # run-demo.bash usa rutas relativas: hay que ejecutarlo desde su carpeta
-    cd "$WW_DIR"
-    DV_X11_ONLY=1 exec "$RUN" "${OPTS[@]}" -- sh run-demo.bash
-    ;;
-
   gears)
     command -v glxgears >/dev/null || die "Falta glxgears (paquete mesa-utils / mesa-demos)"
     exec "$RUN" "${OPTS[@]}" -- glxgears
@@ -81,7 +64,7 @@ case "${1:-}" in
     ;;
 
   *)
-    echo "Uso: $0 [opciones de run.sh] {touch|josm|worldwind|gears|web [URL]}"
+    echo "Uso: $0 [opciones de run.sh] {touch|josm|gears|web [URL]}"
     echo "  web   -> Google Maps (o la URL que indiques) como aplicación; motor con --engine cog|chromium|firefox"
     exit 1
     ;;

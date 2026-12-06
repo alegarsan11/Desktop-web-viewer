@@ -250,7 +250,7 @@ main() {
     log "Siguiente paso: edita $DV_ETC/app.env (DV_APP) y $DV_ETC/config.toml; luego:"
     log "  sudo systemctl enable --now desktop-viewer.target   ·   journalctl -fu desktop-viewer"
   else
-    log "Prueba en primer plano:  scripts/run.sh -- weston-terminal"
+    log "Prueba en primer plano:  scripts/test.sh touch"
   fi
 }
 
