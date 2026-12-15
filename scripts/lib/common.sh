@@ -99,7 +99,6 @@ pkg() {
     *:iproute)                                       echo iproute2 ;;
     debian:xinput|suse:xinput)                       echo xinput ;;
     arch:xinput)                                     echo xorg-xinput ;;
-    *:libinput-tools)                                echo libinput-tools ;;
     debian:web|suse:web)                             echo cog ;;          # WPE WebKit (DV_URL)
     arch:web)                                        echo chromium ;;     # cog solo está en AUR
     debian:java)                                     echo default-jre ;;
@@ -222,9 +221,11 @@ doctor() {
       else bad "ningún codificador H.264 funciona  →  $(install_hint "$fam" "$(pkgs "$fam" gst-ugly gst-va va-intel | paste -sd' ')")"; fi
     fi
     if [[ -n "${DV_CONFIG:-}" ]]; then
-      local cerr
-      if cerr="$(env -u DV_CONFIG "$bin" --config "$DV_CONFIG" check-config 2>&1)"; then ok "configuración $DV_CONFIG"
-      else bad "configuración $DV_CONFIG: $(tail -n1 <<<"$cerr")"; fi
+      # La de producción se comprueba como el usuario del servicio: solo él puede leer la clave TLS y el secreto
+      local cerr; local -a as=()
+      [[ "$mode" == run ]] || as=("${SUDO[@]}" setpriv --reuid="$run_user" --regid="$run_user" --init-groups)
+      if cerr="$("${as[@]}" env -u DV_CONFIG "$bin" --config "$DV_CONFIG" check-config 2>&1)"; then ok "configuración $DV_CONFIG"
+      else bad "configuración $DV_CONFIG: ${cerr##*Error: }"; fi
     fi
   else
     bad "binario desktop-viewer  →  scripts/install.sh  (o --build para compilarlo)"

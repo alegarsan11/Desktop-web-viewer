@@ -1,17 +1,17 @@
 //! Captura de la salida del compositor (cage/wlroots) con `wlr-screencopy-unstable-v1` sobre memoria compartida.
 //!
-//! Cada fotograma nuevo se guarda en `Latest`; el pipeline lo toma a ritmo fijo (y repite el último si la
-//! pantalla no cambia), así un cliente que se conecta con la escena quieta recibe imagen igualmente.
+//! Cada fotograma nuevo se guarda en `Latest`, que avisa al pipeline. Con la pantalla quieta no se captura
+//! nada: el pipeline repite el último, así un cliente que se conecta entonces recibe imagen igualmente.
 
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_frame_v1 as frame_v1, zwlr_screencopy_manager_v1 as manager_v1,
 };
@@ -53,7 +53,31 @@ pub struct Frame {
     pub format: PixFmt,
 }
 
-pub type Latest = Arc<Mutex<Option<Arc<Frame>>>>;
+/// El último fotograma capturado. Avisa a quien espera en cuanto llega uno nuevo.
+#[derive(Default)]
+pub struct Latest {
+    frame: Mutex<Option<Arc<Frame>>>,
+    changed: Condvar,
+}
+
+impl Latest {
+    pub fn put(&self, f: Frame) {
+        *self.frame.lock().unwrap() = Some(Arc::new(f));
+        self.changed.notify_one();
+    }
+
+    /// Devuelve el último fotograma en cuanto sea distinto de `seen` o, si no cambia, pasado `max`.
+    pub fn wait(&self, seen: Option<&Arc<Frame>>, max: Duration) -> Option<Arc<Frame>> {
+        let unchanged =
+            |f: &mut Option<Arc<Frame>>| f.as_ref().map(Arc::as_ptr) == seen.map(Arc::as_ptr);
+        let guard = self.frame.lock().unwrap();
+        let (frame, _) = self
+            .changed
+            .wait_timeout_while(guard, max, unchanged)
+            .unwrap();
+        frame.clone()
+    }
+}
 
 #[derive(Default)]
 pub struct Stats {
@@ -168,8 +192,8 @@ impl Capturer {
             .bind(&qh, 1..=4, ())
             .context("el compositor no tiene salidas")?;
         let manager: manager_v1::ZwlrScreencopyManagerV1 = globals
-            .bind(&qh, 1..=3, ())
-            .context("el compositor no ofrece wlr-screencopy (¿no es wlroots/cage?)")?;
+            .bind(&qh, 3..=3, ())
+            .context("el compositor no ofrece wlr-screencopy v3 (¿no es wlroots/cage?)")?;
         let mut state = State::default();
         queue.roundtrip(&mut state)?;
         Ok(Capturer {
@@ -184,30 +208,27 @@ impl Capturer {
         })
     }
 
-    /// Captura un fotograma. Con `wait_damage` (protocolo v2+) bloquea hasta que la pantalla cambie.
+    /// Captura un fotograma. Con `wait_damage` bloquea hasta que la pantalla cambie.
     pub fn capture(&mut self, wait_damage: bool) -> Result<Frame> {
-        let v = self.manager.version();
         let frame = self.manager.capture_output(1, &self.output, &self.qh, ());
         self.state = State::default();
-        while self.state.info.is_none() || (v >= 3 && !self.state.buffer_done) {
+        while !self.state.buffer_done {
             if self.state.failed {
                 frame.destroy();
                 bail!("el compositor rechazó la captura");
             }
             self.queue.blocking_dispatch(&mut self.state)?;
         }
-        let info = self
-            .state
-            .info
-            .ok_or_else(|| anyhow!("sin formato de buffer shm"))?;
-        let format = PixFmt::from_shm(info.format)
-            .ok_or_else(|| anyhow!("formato shm no soportado: {:?}", info.format))?;
+        let info = self.state.info;
+        let Some((info, format)) = info.and_then(|i| Some((i, PixFmt::from_shm(i.format)?))) else {
+            bail!("el compositor no ofrece ningún formato de imagen soportado");
+        };
         if self.buf.as_ref().map(|b| b.info) != Some(info) {
             self.buf = None;
             self.buf = Some(Shm::new(&self.shm, &self.qh, info)?);
         }
         let buf = self.buf.as_ref().expect("buffer recién creado");
-        if wait_damage && v >= 2 {
+        if wait_damage {
             frame.copy_with_damage(&buf.buffer);
         } else {
             frame.copy(&buf.buffer);
@@ -237,53 +258,65 @@ impl Capturer {
     }
 }
 
+const MIN_BACKOFF: Duration = Duration::from_millis(100);
+const MAX_BACKOFF: Duration = Duration::from_secs(2);
+
 /// Bucle de captura: reconecta con espera progresiva si el compositor no está o se cae.
 /// `on_connect` se llama en cada conexión (p. ej. para fijar la resolución, que se pierde si cage se reinicia).
+/// `watched` dice si alguien está mirando: si no, se captura mucho más despacio.
 /// Nunca termina salvo que `stop` se active.
 pub fn run(
-    latest: Latest,
+    latest: Arc<Latest>,
     stats: Arc<Stats>,
     fps: u32,
     stop: Arc<AtomicBool>,
     on_connect: impl Fn(),
+    watched: impl Fn() -> bool,
 ) {
     let period = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
-    let mut backoff = Duration::from_millis(100);
+    let mut backoff = MIN_BACKOFF;
     while !stop.load(Ordering::Relaxed) {
         let mut cap = match Capturer::connect() {
-            Ok(c) => {
-                tracing::info!("captura: conectado al compositor");
-                on_connect();
-                backoff = Duration::from_millis(100);
-                c
-            }
+            Ok(c) => c,
             Err(e) => {
                 tracing::debug!("captura: {e:#}; reintento en {backoff:?}");
                 std::thread::sleep(backoff);
-                backoff = (backoff * 2).min(Duration::from_secs(2));
+                backoff = (backoff * 2).min(MAX_BACKOFF);
                 continue;
             }
         };
+        tracing::info!("captura: conectado al compositor");
+        on_connect();
         stats.connected.store(true, Ordering::Relaxed);
         let mut first = true;
         while !stop.load(Ordering::Relaxed) {
             let t0 = Instant::now();
             match cap.capture(!first) {
-                Ok(f) => {
-                    first = false;
-                    *latest.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(f));
-                    stats.frames.fetch_add(1, Ordering::Relaxed);
-                }
+                Ok(f) => latest.put(f),
                 Err(e) => {
-                    tracing::warn!("captura: {e:#}");
+                    tracing::warn!("captura: {e:#}; reintento en {backoff:?}");
                     break;
                 }
             }
-            if let Some(rest) = period.checked_sub(t0.elapsed()) {
-                std::thread::sleep(rest);
+            first = false;
+            backoff = MIN_BACKOFF;
+            stats.frames.fetch_add(1, Ordering::Relaxed);
+            // Sin nadie mirando basta uno por segundo: la imagen sigue al día y se nota si cage se reinicia
+            loop {
+                let pause = if watched() {
+                    period
+                } else {
+                    Duration::from_secs(1)
+                };
+                let Some(rest) = pause.checked_sub(t0.elapsed()) else {
+                    break;
+                };
+                std::thread::sleep(rest.min(Duration::from_millis(50)));
             }
         }
         stats.connected.store(false, Ordering::Relaxed);
+        std::thread::sleep(backoff);
+        backoff = (backoff * 2).min(MAX_BACKOFF);
     }
 }
 
@@ -351,5 +384,45 @@ impl Dispatch<frame_v1::ZwlrScreencopyFrameV1, ()> for State {
             frame_v1::Event::Failed => st.failed = true,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame() -> Frame {
+        Frame {
+            data: vec![0; 4],
+            width: 1,
+            height: 1,
+            stride: 4,
+            format: PixFmt::Bgrx,
+        }
+    }
+
+    #[test]
+    fn latest_wakes_on_new_frames_and_repeats_the_last_one() {
+        let (short, long) = (Duration::from_millis(50), Duration::from_secs(30));
+        let latest = Latest::default();
+        assert!(latest.wait(None, short).is_none(), "aún no hay ninguno");
+        latest.put(frame());
+        let t0 = Instant::now();
+        let a = latest.wait(None, long).unwrap();
+        let b = latest.wait(Some(&a), short).unwrap();
+        assert!(Arc::ptr_eq(&a, &b), "sin cambios, repite el último…");
+        assert!(t0.elapsed() >= short, "…pero después de esperar");
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(short);
+                latest.put(frame());
+            });
+            let c = latest.wait(Some(&a), long).unwrap();
+            assert!(!Arc::ptr_eq(&a, &c));
+        });
+        assert!(
+            t0.elapsed() < long,
+            "un fotograma nuevo despierta al momento"
+        );
     }
 }

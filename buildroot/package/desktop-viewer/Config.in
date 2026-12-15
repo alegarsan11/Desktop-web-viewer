@@ -5,6 +5,8 @@ config BR2_PACKAGE_DESKTOP_VIEWER
 	depends on BR2_PACKAGE_CAGE
 	depends on BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WEBRTC
 	select BR2_PACKAGE_ACL # setfacl en la regla udev de /dev/uinput
+	select BR2_PACKAGE_BASH # dv-compositor y dv-webapp (el /bin/sh de BusyBox no basta)
+	select BR2_PACKAGE_BUSYBOX_SHOW_OTHERS # bash
 	help
 	  Servicio único de desktop-viewer: captura la salida de cage
 	  (wlr-screencopy), la codifica en H.264 y la sirve por WebRTC;

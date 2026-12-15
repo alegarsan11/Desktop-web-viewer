@@ -12,7 +12,7 @@ App ─► cage headless (wlroots, GPU) ◄── uinput: pantalla táctil MT, p
                                           HTTPS + señalización + cliente web (un puerto)
 ```
 
-Cómo funciona todo y qué se usa: [docs/EXPLICACION.md](docs/EXPLICACION.md). Decisiones de diseño: [docs/propuesta-arquitectura.md](docs/propuesta-arquitectura.md).
+Cómo funciona todo, qué se usa y por qué: [docs/EXPLICACION.md](docs/EXPLICACION.md).
 
 ## Inicio rápido (desarrollo)
 
@@ -66,9 +66,11 @@ administración: [docs/integracion-iframe.md](docs/integracion-iframe.md). Image
 
 ```bash
 bash tests/test_install.sh
-cd service && cargo test --locked                 # protocolo, multitouch, teclas, JWT, configuración
+cd service && cargo test --locked                 # protocolo, multitouch, teclas, JWT, configuración y vídeo
 cd service && cargo test --locked -- --ignored    # dispositivos uinput reales (no con un escritorio abierto)
 ```
+
+La prueba de vídeo levanta el pipeline real: necesita los plugins de GStreamer que instala `scripts/install.sh`.
 
 ## Cliente web
 

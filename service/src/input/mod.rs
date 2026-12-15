@@ -7,7 +7,7 @@ pub mod keymap;
 pub mod protocol;
 pub mod uinput;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -377,8 +377,6 @@ pub struct Session {
     keys: HashSet<KeyCode>,
     buttons: HashSet<u8>,
     limiter: RateLimiter,
-    pub dropped: u64,
-    pub unknown_keys: HashMap<String, u32>,
 }
 
 impl Session {
@@ -390,8 +388,6 @@ impl Session {
             keys: HashSet::new(),
             buttons: HashSet::new(),
             limiter: RateLimiter::new(max_rate),
-            dropped: 0,
-            unknown_keys: HashMap::new(),
         }
     }
 
@@ -400,7 +396,6 @@ impl Session {
         match Msg::parse(text) {
             Ok(m) => self.handle(m),
             Err(e) => {
-                self.dropped += 1;
                 tracing::debug!("mensaje de entrada inválido: {e:?}");
                 None
             }
@@ -412,7 +407,6 @@ impl Session {
             return Some(format!(r#"{{"t":"pong","ts":{ts}}}"#));
         }
         if !self.allow_input {
-            self.dropped += 1;
             return None;
         }
         let is_motion = matches!(
@@ -425,7 +419,6 @@ impl Session {
                 | Msg::KeyDown { .. }
         );
         if is_motion && !self.limiter.allow() {
-            self.dropped += 1;
             return None;
         }
         let mut inj = self.inj.lock().unwrap_or_else(|p| p.into_inner());
@@ -454,11 +447,7 @@ impl Session {
                         inj.key(k, true);
                     }
                 }
-                None => {
-                    if self.unknown_keys.len() < 64 {
-                        *self.unknown_keys.entry(c).or_default() += 1;
-                    }
-                }
+                None => tracing::debug!("tecla sin equivalencia: {c}"),
             },
             Msg::KeyUp { c } => {
                 if let Some(k) = keymap::from_js_code(&c)
@@ -682,13 +671,13 @@ mod tests {
 
     #[test]
     fn rate_limit_drops_motion_but_not_release() {
-        let (inj, _log) = setup();
+        let (inj, log) = setup();
         let mut s = Session::new(inj.clone(), true, 5.0); // ráfaga de 10
         s.handle_text(r#"{"t":"td","id":1,"x":0,"y":0}"#);
         for _ in 0..50 {
             s.handle_text(r#"{"t":"tm","id":1,"x":0.1,"y":0.1}"#);
         }
-        assert!(s.dropped > 0);
+        assert!(log.lock().unwrap().len() < 20, "se descartan movimientos");
         s.handle_text(r#"{"t":"tu","id":1}"#);
         assert_eq!(inj.lock().unwrap().active_touches(), 0);
     }

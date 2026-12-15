@@ -1,20 +1,12 @@
 # Dependencias: para qué se usa cada una y qué podría sobrar
 
-Estado de la versión 1.1.0. Cada uso está buscado en el código y en los scripts. Los cambios propuestos **no se han
-compilado ni probado**.
+Cada uso está buscado en el código y en los scripts. Los cambios que se proponen aquí **no se han compilado ni
+probado**.
 
 ## Resumen: qué podría sobrar
 
 No hay ninguna dependencia de Rust sin usar. Sí hay algunas prescindibles, y paquetes que se instalan sin hacer falta
 en todos los casos.
-
-### Se puede quitar sin perder nada
-
-| Qué | Dónde | Por qué sobra |
-|---|---|---|
-| `libinput-tools` | [common.sh](../scripts/lib/common.sh), [install.sh](../scripts/install.sh) | Ningún script lo ejecuta ni lo instala. Solo se comprueba que el paquete existe (`--check-packages`) |
-| Plugin `videorate` | [defconfig](../buildroot/configs/desktop_viewer_x86_64_defconfig) de Buildroot | No aparece en ningún pipeline: el ritmo de fotogramas lo marca `spawn_pacer` |
-| Característica `full` de `tokio` | [Cargo.toml](../service/Cargo.toml) | Solo se usan `rt-multi-thread`, `macros`, `sync`, `time` y `signal`. Ahorra compilación; el binario apenas cambia |
 
 ### Se puede sustituir con poco código
 
@@ -46,7 +38,7 @@ en todos los casos.
 
 ## Crates de Rust
 
-Son 27 dependencias directas. `Cargo.lock` contiene 213 crates externos, incluidos los de otras plataformas, como
+Son 27 dependencias directas. `Cargo.lock` contiene 208 crates externos, incluidos los de otras plataformas, como
 Windows, que no se compilan en Linux. «Propios» son los que desaparecerían de `Cargo.lock` al quitar solo esa
 dependencia.
 
@@ -75,7 +67,7 @@ dependencia.
 |---|---|---|---|
 | `axum` | Rutas HTTP, JSON, límite de tamaño y cabeceras de seguridad ([server.rs](../service/src/server.rs)) | 12 | No. Se podrían recortar sus características por defecto: no se usan formularios ni parámetros de consulta |
 | `axum-server` | Escucha HTTP y HTTPS con apagado ordenado. Trae `rustls` y `ring` | 23 | Solo si el HTTPS lo pusiera un proxy delante |
-| `tokio` | Ejecución asíncrona, temporizadores, canales y señales | 0 | No, pero sobra `full` |
+| `tokio` | Ejecución asíncrona, temporizadores, canales y señales | 0 | No |
 | `rust-embed` | Mete `web/` en el binario, sin `touch-test.html` | 8 | Sí, junto con `mime_guess` |
 | `mime_guess` | Una línea: el `Content-Type` de los ficheros web | 0 | Sí. Por sí sola no ahorra nada: también la trae `rust-embed` |
 | `getrandom` | Una línea: el id de sesión aleatorio de 16 bytes | 2 | Sí, con `rustix` |
@@ -150,6 +142,7 @@ El ahorro solo es apreciable si además se quita `rust-embed`, que también usa 
 - **systemd:** `systemd-sysusers` crea el usuario aislado en cualquier instalación. En producción también arranca y
   supervisa los procesos.
 - **`sudo`:** para instalar, y para `run.sh` si el usuario está en el grupo `input`.
+- **`setpriv`** (util-linux): el diagnóstico comprueba la configuración de producción como el usuario del servicio.
 
 ## Dependencias que faltan por declarar
 
@@ -166,7 +159,7 @@ las tablas anteriores no se repite.
 | Componente | Uso concreto | ¿Prescindible? |
 |---|---|---|
 | WPE WebKit + `cog` | Muestra webs; por defecto, la página de prueba táctil | Si la aplicación no es una web. Es lo que más tarda en compilar: más de 1 h |
-| `videorate` | Ninguno | **Sí** |
+| `bash` | `dv-compositor` y `dv-webapp`: el `sh` de BusyBox no basta | No |
 | Herramientas de GStreamer | Ninguno en la imagen: los scripts de diagnóstico no se copian. Útiles para depurar a mano | Sí |
 | Mesa `virgl` | Aceleración 3D en máquinas virtuales. `--qemu` usa `virtio-gpu-pci`, que no la ofrece | Probablemente |
 | Mesa `softpipe` | Renderizado por CPU, por ejemplo en QEMU | Si la imagen solo va a hardware Intel |

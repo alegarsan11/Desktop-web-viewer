@@ -1,0 +1,2 @@
+# Finales de línea LF también en Windows: con CRLF los scripts no arrancan en Linux ni en WSL
+* text=auto eol=lf

@@ -30,7 +30,7 @@ Para cambiar la configuración, ejecuta `scripts/build-image.sh --menuconfig`. D
 | Ruta | Qué es |
 |---|---|
 | `configs/desktop_viewer_x86_64_defconfig` | Basado en `pc_x86_64_efi`. Incluye glibc, systemd, Mesa (iris, virgl, softpipe), VA-API + intel-media-driver, wlroots, cage, Xwayland, GStreamer con webrtc y libnice, WPE WebKit + cog y GRUB EFI |
-| `package/desktop-viewer/` | Paquete del servicio: binario, lanzadores (`dv-compositor`, `dv-webapp`), unidades systemd (habilitadas por preset), regla udev, usuario y módulo `uinput`. Licencia Apache-2.0 |
+| `package/desktop-viewer/` | Paquete del servicio: binario, lanzadores (`dv-compositor`, `dv-webapp`, `dv-tls`), unidades systemd (habilitadas por preset), regla udev, usuario y módulo `uinput`. Licencia Apache-2.0 |
 | `board/desktop-viewer/rootfs-overlay/` | `/etc/desktop-viewer/{config.toml,app.env}` y red por DHCP (systemd-networkd) |
 | `board/desktop-viewer/post-build.sh` | Crea `/var/lib/desktop-viewer` |
 

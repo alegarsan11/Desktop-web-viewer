@@ -48,15 +48,18 @@ necesitaba muchos procesos coordinados con esperas fijas. Su último estado est�
 1. La aplicación dibuja en cage. cage no tiene monitor: su salida es una pantalla virtual (por defecto 1920x1080)
    que el servicio ajusta a la resolución configurada.
 2. El servicio pide a cage cada fotograma con **wlr-screencopy** y lo recibe en memoria compartida.
-3. Si la pantalla no cambia, reenvía el último fotograma al ritmo configurado (`video.fps`), para que el vídeo nunca
-   se quede vacío.
+3. Cada fotograma nuevo pasa al codificador en cuanto llega, hasta `video.fps` por segundo. Si la pantalla no cambia,
+   se repite el último unas pocas veces por segundo: la imagen termina de ganar nitidez y un cliente que entra la recibe
+   al momento. Sin nadie mirando no se codifica nada y la captura baja a un fotograma por segundo.
 4. **GStreamer** convierte el color y codifica en **H.264**. El codificador se elige solo (`video.encoder = "auto"`):
    prueba en orden `vah264enc`, `nvh264enc`, `nvcudah264enc`, `v4l2h264enc`, `x264enc` y `openh264enc`, y usa el
    primero que funciona de verdad en esa máquina. Se usa el perfil *constrained-baseline*, que entienden todos los
    navegadores.
 5. Se codifica **una sola vez** para todos los clientes: la señal se reparte (`tee`) a un `webrtcbin` por cliente.
-   Cada cliente nuevo pide un fotograma clave para empezar a ver al instante.
+   En cuanto un cliente termina de conectar, se pide un fotograma clave para que empiece a ver al instante.
 6. **WebRTC** envía el vídeo por UDP (puertos 50000–50010 por defecto) y el navegador lo muestra en un `<video>`.
+   Si se pierde un paquete, el navegador lo pide de nuevo y el servicio lo reenvía: una wifi con pérdidas no congela
+   la imagen.
 
 ## Recorrido de un toque (entrada)
 
@@ -140,7 +143,8 @@ desktop-viewer.target
   ejemplo, solo activa la API táctil de las páginas si la había al arrancar.
 - Si cage o la aplicación terminan, systemd los vuelve a arrancar. El servicio se reconecta solo y vuelve a aplicar
   la resolución.
-- El servicio avisa a systemd (*watchdog*) solo mientras el vídeo avanza. Si se bloquea, systemd lo reinicia.
+- Mientras alguien mira, el servicio avisa a systemd (*watchdog*) solo si el codificador sigue sacando fotogramas.
+  Si se para, systemd lo reinicia a los 15 s.
 - Al parar, el servicio termina en 5 s como máximo.
 
 ## Estructura del repositorio
@@ -154,7 +158,7 @@ desktop-viewer.target
 | `scripts/test.sh` | Pruebas rápidas: `touch`, `josm`, `gears`, `web [URL]` |
 | `scripts/build-image.sh` | Construye la imagen de Buildroot y la prueba en QEMU |
 | `scripts/versions.env` | Versiones congeladas (Rust, rustup, Buildroot, la release) con sus sha256 |
-| `scripts/lib/` | `common.sh` (distribuciones, paquetes, diagnóstico), `dv-compositor`, `dv-webapp` |
+| `scripts/lib/` | `common.sh` (distribuciones, paquetes, diagnóstico), `dv-compositor`, `dv-webapp`, `dv-tls` (certificado inicial) |
 | `systemd/`, `udev/`, `config/` | Unidades, regla de acceso a la entrada, configuración de ejemplo y fichero Xorg que ignora los dispositivos virtuales |
 | `buildroot/` | Árbol br2-external de la imagen x86_64 |
 | `tests/test_install.sh` | Pruebas de los scripts |
@@ -179,6 +183,26 @@ Para evitarlo:
   cursor siempre visible, porque cada ratón nuevo que se creara aparecería en tu escritorio.
 - `run.sh` se niega a arrancar si ya hay otro `desktop-viewer` en marcha.
 - En un escritorio **Wayland** no hay forma de impedirlo: usa una sesión X11, otra máquina o una máquina virtual.
+
+## Decisiones de diseño
+
+| Alternativa habitual | Qué se usa | Motivo |
+|---|---|---|
+| Weston en modo quiosco | **cage** (wlroots) con `WLR_BACKENDS=headless,libinput` | Los backends headless y PipeWire de Weston no leen dispositivos de entrada, así que la entrada por `uinput` no llegaría. cage renderiza con la GPU sin pantalla y recibe los dispositivos por libinput |
+| Captura por PipeWire | `wlr-screencopy` dentro del propio servicio | Sin PipeWire ni portales: un proceso menos y ninguna dependencia de sesión D-Bus |
+| XTEST para la entrada | **uinput** | XTEST solo inyecta un puntero y un teclado, sin multitouch, y solo llega a apps X11 |
+| Varios procesos (RTSP, MediaMTX, WebSocket aparte) | **Un solo servicio** en Rust | Binario único con el cliente web embebido, un solo puerto y menos puntos de fallo |
+| Señalización con trickle ICE | El servidor ofrece (vídeo sendonly + DataChannel `input`) y el navegador responde, `POST /api/session` | Una ida y vuelta, robusto con `webrtcbin` |
+| Roles y arbitraje de quién controla | **Fuera de este proyecto.** Se ofrecen JWT `control`/`view`, caducidad, renovación y API de administración | La política la implementa la app que incrusta el visor ([integracion-iframe.md](integracion-iframe.md)) |
+| Contenedor o Yocto | **Buildroot** br2-external para x86_64 industrial ([buildroot/](../buildroot/)) | Elección del proyecto |
+
+Con `LIBSEAT_BACKEND=noop`, cage abre **todos** los dispositivos de `seat0` que su usuario puede leer, incluidos el
+teclado y el ratón reales. Por eso cage y el servicio se ejecutan como el usuario `desktop-viewer`, que no pertenece al
+grupo `input`, y una regla udev le da acceso solo a los dispositivos virtuales.
+
+Medido en desarrollo (Arch, AMD + NVIDIA, LAN local, cliente Chromium): dos o más dedos llegan como contactos reales y
+el pellizco funciona en una app Wayland; vídeo de 1920x1080 a 60 fps con `nvh264enc`; RTT de la entrada por el
+DataChannel, 1 ms en la misma máquina.
 
 ## Limitaciones conocidas
 

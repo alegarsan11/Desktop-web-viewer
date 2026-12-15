@@ -54,27 +54,6 @@ enum Cmd {
         #[arg(long)]
         sub: Option<String>,
     },
-    /// Crea los dispositivos uinput y hace un pellizco con dos dedos (prueba de entrada)
-    InputSelftest {
-        #[arg(long, default_value_t = 1920)]
-        width: u32,
-        #[arg(long, default_value_t = 1080)]
-        height: u32,
-        /// Solo crea los dispositivos y espera unos segundos, sin emitir eventos
-        #[arg(long)]
-        create_only: bool,
-        /// Espera antes de emitir (para que el compositor descubra los dispositivos)
-        #[arg(long, default_value_t = 500)]
-        wait_ms: u64,
-        /// Mantiene los dedos apoyados al final del pellizco
-        #[arg(long, default_value_t = 0)]
-        hold_ms: u64,
-    },
-    /// Captura un fotograma del compositor (WAYLAND_DISPLAY) y lo guarda como PPM
-    CaptureTest {
-        #[arg(long, default_value = "desktop-viewer-frame.ppm")]
-        out: String,
-    },
 }
 
 fn init_logging() {
@@ -146,8 +125,8 @@ fn main() -> Result<()> {
             }
             if cfg.server.tls {
                 for f in [&cfg.server.tls_cert, &cfg.server.tls_key] {
-                    std::fs::metadata(f)
-                        .with_context(|| format!("no encuentro {}", f.display()))?;
+                    std::fs::File::open(f)
+                        .with_context(|| format!("no puedo leer {}", f.display()))?;
                 }
             }
             println!("configuración válida");
@@ -190,14 +169,6 @@ fn main() -> Result<()> {
             println!("{}", auth::sign(&claims, &read_secret(f)?));
             Ok(())
         }
-        Cmd::InputSelftest {
-            width,
-            height,
-            create_only,
-            wait_ms,
-            hold_ms,
-        } => input_selftest(width, height, create_only, wait_ms, hold_ms),
-        Cmd::CaptureTest { out } => capture_test(&out),
     }
 }
 
@@ -266,11 +237,12 @@ async fn run(cfg: config::Config) -> Result<()> {
         None
     };
 
-    // Captura
-    let latest: capture::Latest = Default::default();
+    // Vídeo: el pipeline y la captura que lo alimenta
+    let latest = Arc::new(capture::Latest::default());
+    let media = pipeline::Media::new(&cfg, latest.clone(), stop.clone())?;
     let cap_stats = Arc::new(capture::Stats::default());
     {
-        let (latest, cap_stats, stop) = (latest.clone(), cap_stats.clone(), stop.clone());
+        let (media, cap_stats, stop) = (media.clone(), cap_stats.clone(), stop.clone());
         let (w, h, fps, set) = (v.width, v.height, v.fps, v.set_output_mode);
         let on_connect = move || {
             if set && let Err(e) = output::set_mode(w, h, fps) {
@@ -281,10 +253,12 @@ async fn run(cfg: config::Config) -> Result<()> {
         };
         std::thread::Builder::new()
             .name("capture".into())
-            .spawn(move || capture::run(latest, cap_stats, v.fps, stop, on_connect))?;
+            .spawn(move || {
+                let watched = || media.watched();
+                capture::run(latest, cap_stats, v.fps, stop, on_connect, watched)
+            })?;
     }
 
-    let media = pipeline::Media::new(&cfg, latest, stop.clone())?;
     let state = Arc::new(server::AppState {
         cfg: cfg.clone(),
         media: media.clone(),
@@ -360,26 +334,35 @@ async fn run(cfg: config::Config) -> Result<()> {
     Ok(())
 }
 
-/// Métricas de captura cada segundo y watchdog de systemd: solo se "late" si el pipeline avanza.
+/// Segundos sin fotogramas nuevos, con alguien mirando, para dar el codificador por parado.
+const STALLED_AFTER: u32 = 3;
+
+/// Métricas de captura cada segundo y watchdog de systemd: deja de "latir" si el codificador se para.
 fn spawn_health(state: Arc<server::AppState>) {
     let watchdog = sd_notify::watchdog_enabled().is_some();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        let (mut last_cap, mut last_push) = (0u64, 0u64);
+        let (mut last_cap, mut last_enc, mut stalled) = (0u64, 0u64, 0u32);
         loop {
             tick.tick().await;
             let cap = state.capture.frames.load(Ordering::Relaxed);
-            let push = state.media.stats.pushed.load(Ordering::Relaxed);
+            let enc = state.media.encoded.load(Ordering::Relaxed);
             *state.capture_fps.lock().unwrap() = (cap - last_cap) as f64;
             server::expire_sessions(&state);
-            // Antes del primer fotograma (compositor arrancando) el contador no avanza y no es un fallo.
-            let healthy = push > last_push || push == 0;
-            last_cap = cap;
-            last_push = push;
-            if watchdog && healthy {
+            // Con alguien mirando siempre salen fotogramas, aunque la pantalla esté quieta. Sin nadie, o antes
+            // de la primera captura (compositor arrancando), el contador no avanza y no es un fallo.
+            let idle = cap == 0 || !state.media.watched();
+            stalled = if enc > last_enc || idle {
+                0
+            } else {
+                stalled + 1
+            };
+            (last_cap, last_enc) = (cap, enc);
+            if stalled == STALLED_AFTER {
+                tracing::error!("el codificador se ha parado con clientes conectados");
+            }
+            if watchdog && stalled < STALLED_AFTER {
                 let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
-            } else if watchdog {
-                tracing::warn!("el pipeline no avanza: no se notifica al watchdog");
             }
         }
     });
@@ -392,63 +375,4 @@ async fn shutdown_signal() {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
     }
-}
-
-fn input_selftest(
-    width: u32,
-    height: u32,
-    create_only: bool,
-    wait_ms: u64,
-    hold_ms: u64,
-) -> Result<()> {
-    let mut dev = input::uinput::Uinput::create(width, height, true)?;
-    println!("dispositivos: {:?}", dev.dev_nodes());
-    std::thread::sleep(Duration::from_millis(wait_ms)); // que udev/libinput descubran los dispositivos
-    if create_only {
-        std::thread::sleep(Duration::from_secs(3));
-        return Ok(());
-    }
-    let inj = Arc::new(Mutex::new(input::Injector::new(
-        Box::new(dev),
-        width,
-        height,
-    )));
-    let mut s = input::Session::new(inj, true, 10_000.0);
-    s.handle_text(r#"{"t":"td","id":1,"x":0.45,"y":0.5}"#);
-    s.handle_text(r#"{"t":"td","id":2,"x":0.55,"y":0.5}"#);
-    for i in 1..=20 {
-        let d = 0.05 + i as f64 * 0.01;
-        std::thread::sleep(Duration::from_millis(16));
-        s.handle_text(&format!(r#"{{"t":"tm","id":1,"x":{},"y":0.5}}"#, 0.5 - d));
-        s.handle_text(&format!(r#"{{"t":"tm","id":2,"x":{},"y":0.5}}"#, 0.5 + d));
-    }
-    std::thread::sleep(Duration::from_millis(hold_ms));
-    s.handle_text(r#"{"t":"tu","id":1}"#);
-    s.handle_text(r#"{"t":"tu","id":2}"#);
-    std::thread::sleep(Duration::from_millis(300));
-    println!("pellizco enviado");
-    Ok(())
-}
-
-fn capture_test(out: &str) -> Result<()> {
-    let mut cap = capture::Capturer::connect()?;
-    let f = cap.capture(false)?;
-    println!(
-        "fotograma {}x{} stride {} {:?}",
-        f.width, f.height, f.stride, f.format
-    );
-    let (r, b) = match f.format {
-        capture::PixFmt::Bgrx | capture::PixFmt::Bgra => (2, 0),
-        _ => (0, 2),
-    };
-    let mut ppm = format!("P6\n{} {}\n255\n", f.width, f.height).into_bytes();
-    for y in 0..f.height {
-        let line = &f.data[(y * f.stride) as usize..];
-        for x in 0..f.width as usize {
-            ppm.extend_from_slice(&[line[x * 4 + r], line[x * 4 + 1], line[x * 4 + b]]);
-        }
-    }
-    std::fs::write(out, ppm)?;
-    println!("guardado en {out}");
-    Ok(())
 }

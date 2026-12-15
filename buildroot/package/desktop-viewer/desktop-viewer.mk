@@ -35,8 +35,7 @@ endef
 define DESKTOP_VIEWER_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/service/target/$(DESKTOP_VIEWER_RUST_TARGET)/release/desktop-viewer \
 		$(TARGET_DIR)/usr/bin/desktop-viewer
-	$(INSTALL) -D -m 0755 $(@D)/scripts/lib/dv-compositor $(TARGET_DIR)/usr/lib/desktop-viewer/dv-compositor
-	$(INSTALL) -D -m 0755 $(@D)/scripts/lib/dv-webapp $(TARGET_DIR)/usr/lib/desktop-viewer/dv-webapp
+	$(INSTALL) -D -m 0755 -t $(TARGET_DIR)/usr/lib/desktop-viewer $(@D)/scripts/lib/dv-*
 	$(INSTALL) -D -m 0644 $(@D)/web/touch-test.html $(TARGET_DIR)/usr/share/desktop-viewer/touch-test.html
 	$(INSTALL) -D -m 0644 $(@D)/udev/70-desktop-viewer.rules $(TARGET_DIR)/etc/udev/rules.d/70-desktop-viewer.rules
 	$(INSTALL) -D -m 0644 $(@D)/systemd/desktop-viewer.modules-load $(TARGET_DIR)/etc/modules-load.d/desktop-viewer.conf

@@ -1,0 +1,18 @@
+#!/bin/sh
+# dv-tls — genera el certificado HTTPS autofirmado inicial. Si ya hay uno, no hace nada.
+# Lo usan la unidad desktop-viewer-tls.service y scripts/install.sh --systemd (como root).
+set -eu
+
+dir=/etc/desktop-viewer/tls
+[ -f "$dir/cert.pem" ] && exit 0
+
+host="$(uname -n)"
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')"
+echo "Generando certificado autofirmado para $host${ip:+ / $ip} (sustitúyelo por uno de tu organización)"
+umask 027
+mkdir -p "$dir"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -subj "/CN=$host" \
+  -addext "subjectAltName=DNS:$host,DNS:localhost${ip:+,IP:$ip},IP:127.0.0.1" \
+  -keyout "$dir/key.pem" -out "$dir/cert.pem"
+chown -R root:desktop-viewer "$dir"
+chmod 0640 "$dir"/*.pem

@@ -11,7 +11,7 @@ desktop-viewer.target
 | Ruta | Contenido |
 |---|---|
 | `/usr/local/bin/desktop-viewer` | Servicio (binario único; el cliente web va embebido) |
-| `/usr/local/lib/desktop-viewer/dv-compositor` | Lanzador de cage con la aplicación |
+| `/usr/local/lib/desktop-viewer/` | Lanzadores: `dv-compositor` (cage con la aplicación), `dv-webapp` (webs) y `dv-tls` (certificado inicial) |
 | `/etc/desktop-viewer/config.toml` | Configuración del servicio ([ejemplo](../config/config.example.toml)) |
 | `/etc/desktop-viewer/app.env` | Aplicación (`DV_APP`) y GPU ([ejemplo](../config/app.env.example)) |
 | `/etc/desktop-viewer/tls/` | Certificado y clave HTTPS |
@@ -78,13 +78,14 @@ visor a internet sin VPN o proxy inverso autenticado.
 ```bash
 systemctl status desktop-viewer.target
 journalctl -fu desktop-viewer -u desktop-viewer-compositor
-curl -sk https://localhost:8443/api/metrics      # fps de captura, codificador, clientes
+curl -sk https://localhost:8443/api/metrics      # fps de captura, codificador, fotogramas codificados, clientes
 desktop-viewer probe-encoders                     # qué codificadores H.264 funcionan
 ```
 
 - **Reinicio automático:** la aplicación o cage vuelven a arrancar si terminan (`Restart=always`). El servicio de
-  streaming se reinicia si falla o si su pipeline se bloquea (watchdog de 15 s). Tras reiniciarse cage, el servicio
-  se reconecta solo y vuelve a aplicar la resolución.
+  streaming se reinicia si falla o si, con alguien mirando, el codificador deja de sacar fotogramas (watchdog de
+  15 s). Tras reiniciarse cage, el servicio se reconecta solo y vuelve a aplicar la resolución.
+- **Sin nadie mirando** no se codifica nada y la captura baja a 1 fps: es normal que `/api/metrics` lo muestre así.
 - **Cursor:** solo aparece al usar un ratón y se oculta tras `input.hide_cursor_after_secs` (3 s por defecto) sin
   moverlo. Con solo tacto no llega a verse. El servicio crea el puntero virtual al primer evento de ratón y lo retira
   al quedar inactivo; sin puntero, cage oculta el cursor. Con `0`, el cursor está siempre visible.

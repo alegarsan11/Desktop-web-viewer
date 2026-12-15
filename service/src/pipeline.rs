@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use gst::prelude::*;
@@ -125,22 +125,18 @@ impl AsRef<[u8]> for FrameBytes {
     }
 }
 
-#[derive(Default)]
-pub struct MediaStats {
-    pub pushed: AtomicU64,
-}
-
 pub struct Media {
     pipeline: gst::Pipeline,
     tee: gst::Element,
     enc: gst::Element,
     pub encoder: String,
     cfg: Config,
-    pub stats: Arc<MediaStats>,
+    /// Fotogramas que han salido del codificador (es lo que vigila el watchdog).
+    pub encoded: Arc<AtomicU64>,
 }
 
 impl Media {
-    pub fn new(cfg: &Config, latest: Latest, stop: Arc<AtomicBool>) -> Result<Arc<Self>> {
+    pub fn new(cfg: &Config, latest: Arc<Latest>, stop: Arc<AtomicBool>) -> Result<Arc<Self>> {
         gst::init()?;
         for el in [
             "appsrc",
@@ -159,7 +155,6 @@ impl Media {
         let v = &cfg.video;
         let desc = format!(
             "appsrc name=src is-live=true do-timestamp=true format=time max-buffers=2 leaky-type=downstream \
-             ! queue max-size-buffers=2 leaky=downstream \
              ! videoconvert n-threads=2 \
              ! {} ! {H264_CAPS} \
              ! h264parse config-interval=-1 \
@@ -178,7 +173,14 @@ impl Media {
             .unwrap();
         let tee = pipeline.by_name("tee").unwrap();
         let enc = pipeline.by_name("enc").unwrap();
-        let stats = Arc::new(MediaStats::default());
+        let encoded = Arc::new(AtomicU64::new(0));
+        let count = encoded.clone();
+        enc.static_pad("src")
+            .unwrap()
+            .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                count.fetch_add(1, Ordering::Relaxed);
+                gst::PadProbeReturn::Ok
+            });
 
         // Errores del pipeline. Los de la rama de un cliente (su webrtcbin: DTLS, SCTP, ICE…) solo afectan a
         // ese cliente, p. ej. al recargar la página: se registran y su sesión se limpia sola. Un error en la
@@ -207,14 +209,14 @@ impl Media {
             })?;
 
         pipeline.set_state(gst::State::Playing)?;
-        spawn_pacer(src, latest, v.fps, stop, stats.clone())?;
+        spawn_pusher(src, tee.clone(), latest, v.fps, stop)?;
         Ok(Arc::new(Media {
             pipeline,
             tee,
             enc,
             encoder,
             cfg: cfg.clone(),
-            stats,
+            encoded,
         }))
     }
 
@@ -223,7 +225,12 @@ impl Media {
         let _ = self.pipeline.set_state(gst::State::Null);
     }
 
-    pub fn request_keyframe(&self) {
+    /// ¿Hay alguien mirando (o conectándose)?
+    pub fn watched(&self) -> bool {
+        self.tee.num_src_pads() > 0
+    }
+
+    fn request_keyframe(&self) {
         let ev = gst_video::UpstreamForceKeyUnitEvent::builder()
             .all_headers(true)
             .build();
@@ -257,11 +264,6 @@ impl Media {
         ice.set_property("max-rtp-port", w.udp_port_max as u32);
 
         self.pipeline.add_many([&queue, &webrtc])?;
-        let tee_pad = self
-            .tee
-            .request_pad_simple("src_%u")
-            .ok_or_else(|| anyhow!("tee sin pads"))?;
-        tee_pad.link(&queue.static_pad("sink").unwrap())?;
         queue.link(&webrtc)?;
         let tr =
             webrtc.emit_by_name::<gst_webrtc::WebRTCRTPTransceiver>("get-transceiver", &[&0i32]);
@@ -269,8 +271,17 @@ impl Media {
             "direction",
             gst_webrtc::WebRTCRTPTransceiverDirection::Sendonly,
         );
-        queue.sync_state_with_parent()?;
+        // Reenviar los paquetes perdidos: sin esto, una wifi con pérdidas congela la imagen
+        tr.set_property("do-nack", true);
         webrtc.sync_state_with_parent()?;
+        queue.sync_state_with_parent()?;
+        // El enlace con el `tee`, siempre lo último: si llega un paquete a una cola que aún no está en marcha,
+        // esta responde FLUSHING, el `tee` lo propaga hacia atrás y el vídeo se para para todos sin ningún error.
+        let tee_pad = self
+            .tee
+            .request_pad_simple("src_%u")
+            .ok_or_else(|| anyhow!("tee sin pads"))?;
+        tee_pad.link(&queue.static_pad("sink").unwrap())?;
 
         let peer = Peer {
             media: self.clone(),
@@ -373,66 +384,79 @@ fn input_disabled_reply(msg: &str) -> Option<String> {
     }
 }
 
-/// Empuja a `appsrc` el último fotograma a ritmo fijo: si la pantalla no cambia se repite el anterior
-/// (así un cliente nuevo recibe imagen aunque la escena esté quieta).
-fn spawn_pacer(
+/// Envuelve un fotograma en un buffer de GStreamer, sin copiarlo.
+fn to_buffer(f: Arc<Frame>) -> gst::Buffer {
+    let (w, h, stride) = (f.width, f.height, f.stride);
+    let format = gst_video::VideoFormat::from_string(f.format.gst_name());
+    let mut buf = gst::Buffer::from_slice(FrameBytes(f));
+    if stride != w * 4 {
+        let _ = gst_video::VideoMeta::add_full(
+            buf.get_mut().unwrap(),
+            gst_video::VideoFrameFlags::empty(),
+            format,
+            w,
+            h,
+            &[0],
+            &[stride as i32],
+        );
+    }
+    buf
+}
+
+/// Tras un cambio se repite la imagen seguido durante este tiempo, para que acabe de ganar nitidez.
+const SETTLE: Duration = Duration::from_millis(500);
+/// Después, con la pantalla quieta, basta con repetirla de vez en cuando.
+const IDLE_PERIOD: Duration = Duration::from_millis(200);
+
+/// Lleva los fotogramas a `appsrc` según llegan. Solo se codifica si alguien mira, y solo lo necesario:
+/// cada cambio de la pantalla, al momento, y las repeticiones justas si está quieta.
+fn spawn_pusher(
     src: gst_app::AppSrc,
-    latest: Latest,
+    tee: gst::Element,
+    latest: Arc<Latest>,
     fps: u32,
     stop: Arc<AtomicBool>,
-    stats: Arc<MediaStats>,
 ) -> Result<()> {
     std::thread::Builder::new()
-        .name("pacer".into())
+        .name("pusher".into())
         .spawn(move || {
-            let period = Duration::from_secs_f64(1.0 / fps as f64);
+            // Dos periodos: en una animación, un fotograma que llega algo tarde no provoca una repetición
+            let repeat = Duration::from_secs_f64(2.0 / fps as f64);
+            let mut last: Option<Arc<Frame>> = None;
+            let mut changed = Instant::now();
             let mut caps_key = None;
-            let mut next = std::time::Instant::now();
             while !stop.load(Ordering::Relaxed) {
-                next += period;
-                let frame = latest.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                if let Some(f) = frame {
-                    let key = (f.width, f.height, f.format);
-                    if caps_key != Some(key) {
-                        let caps = gst::Caps::builder("video/x-raw")
-                            .field("format", f.format.gst_name())
-                            .field("width", f.width as i32)
-                            .field("height", f.height as i32)
-                            .field("framerate", gst::Fraction::new(fps as i32, 1))
-                            .build();
-                        tracing::info!("vídeo: {}x{} {}", f.width, f.height, f.format.gst_name());
-                        src.set_caps(Some(&caps));
-                        caps_key = Some(key);
-                    }
-                    let (w, h, stride) = (f.width, f.height, f.stride);
-                    let mut buf = gst::Buffer::from_slice(FrameBytes(f));
-                    if stride != w * 4 {
-                        let fmt = match key.2.gst_name() {
-                            "BGRx" => gst_video::VideoFormat::Bgrx,
-                            "BGRA" => gst_video::VideoFormat::Bgra,
-                            "RGBx" => gst_video::VideoFormat::Rgbx,
-                            _ => gst_video::VideoFormat::Rgba,
-                        };
-                        let _ = gst_video::VideoMeta::add_full(
-                            buf.get_mut().unwrap(),
-                            gst_video::VideoFrameFlags::empty(),
-                            fmt,
-                            w,
-                            h,
-                            &[0],
-                            &[stride as i32],
-                        );
-                    }
-                    if src.push_buffer(buf).is_err() {
-                        tracing::warn!("appsrc rechazó el fotograma");
-                    }
-                    stats.pushed.fetch_add(1, Ordering::Relaxed);
-                }
-                let now = std::time::Instant::now();
-                if next > now {
-                    std::thread::sleep(next - now);
+                let settling = changed.elapsed() < SETTLE;
+                let max = if settling {
+                    repeat
                 } else {
-                    next = now; // vamos tarde: no acumular retraso
+                    IDLE_PERIOD.max(repeat)
+                };
+                let Some(f) = latest.wait(last.as_ref(), max) else {
+                    continue;
+                };
+                if last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, &f)) {
+                    changed = Instant::now();
+                }
+                // El primero se codifica siempre: deja decidido el formato del vídeo para las ofertas
+                let first = last.replace(f.clone()).is_none();
+                if !first && tee.num_src_pads() == 0 {
+                    continue;
+                }
+                let key = (f.width, f.height, f.format);
+                if caps_key != Some(key) {
+                    let caps = gst::Caps::builder("video/x-raw")
+                        .field("format", f.format.gst_name())
+                        .field("width", f.width as i32)
+                        .field("height", f.height as i32)
+                        .field("framerate", gst::Fraction::new(fps as i32, 1))
+                        .build();
+                    tracing::info!("vídeo: {}x{} {}", f.width, f.height, f.format.gst_name());
+                    src.set_caps(Some(&caps));
+                    caps_key = Some(key);
+                }
+                if src.push_buffer(to_buffer(f)).is_err() {
+                    tracing::warn!("appsrc rechazó el fotograma");
                 }
             }
         })?;
@@ -448,8 +472,8 @@ pub struct Peer {
     pub closed: Arc<AtomicBool>,
 }
 
-/// Aplica la respuesta SDP del navegador y pide un fotograma clave para que empiece a ver ya.
-pub async fn apply_answer(webrtc: &gst::Element, media: &Media, sdp: &str) -> Result<()> {
+/// Aplica la respuesta SDP del navegador.
+pub async fn apply_answer(webrtc: &gst::Element, sdp: &str) -> Result<()> {
     let msg = gst_sdp::SDPMessage::parse_buffer(sdp.as_bytes())
         .map_err(|_| anyhow!("SDP de respuesta inválido"))?;
     let answer = gst_webrtc::WebRTCSessionDescription::new(gst_webrtc::WebRTCSDPType::Answer, msg);
@@ -465,7 +489,6 @@ pub async fn apply_answer(webrtc: &gst::Element, media: &Media, sdp: &str) -> Re
     {
         bail!("webrtcbin rechazó la respuesta SDP");
     }
-    media.request_keyframe();
     Ok(())
 }
 
@@ -485,18 +508,17 @@ impl Peer {
         }
     }
 
-    pub fn media_handle(&self) -> Arc<Media> {
-        self.media.clone()
-    }
-
-    /// Llama a `f` cuando la conexión falla o se cierra.
+    /// Al conectar pide un fotograma clave, para que empiece a ver ya. Si la conexión falla o se cierra, llama a `f`.
     pub fn on_disconnect(&self, f: impl Fn() + Send + Sync + 'static) {
-        let closed = self.closed.clone();
+        let (closed, media) = (self.closed.clone(), self.media.clone());
         self.webrtc
             .connect_notify(Some("connection-state"), move |w, _| {
                 use gst_webrtc::WebRTCPeerConnectionState as S;
                 let st = w.property::<S>("connection-state");
                 tracing::debug!("conexión: {st:?}");
+                if st == S::Connected {
+                    media.request_keyframe();
+                }
                 if matches!(st, S::Failed | S::Closed) && !closed.swap(true, Ordering::SeqCst) {
                     f();
                 }
@@ -535,5 +557,60 @@ impl Drop for Peer {
             });
             gst::PadProbeReturn::Remove
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::PixFmt;
+
+    /// Sesiones reales (sin navegador) sobre el pipeline real, con una pantalla simulada que no para de cambiar.
+    /// Necesita los plugins de GStreamer que instala scripts/install.sh.
+    #[tokio::test]
+    async fn clients_joining_never_stop_the_video() {
+        let cfg: Config = toml::from_str("[video]\nwidth = 320\nheight = 240").unwrap();
+        let (latest, stop) = (
+            Arc::new(Latest::default()),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let media = Media::new(&cfg, latest.clone(), stop.clone()).unwrap();
+        let encoded = || media.encoded.load(Ordering::Relaxed);
+        let screen = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    latest.put(Frame {
+                        data: vec![0; 320 * 240 * 4],
+                        width: 320,
+                        height: 240,
+                        stride: 320 * 4,
+                        format: PixFmt::Bgrx,
+                    });
+                    std::thread::sleep(Duration::from_micros(500));
+                }
+            })
+        };
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(encoded() <= 1, "sin nadie mirando no se codifica");
+
+        for i in 1..=15 {
+            let (peer, offer) = media.create_peer(None, false).await.unwrap();
+            assert!(
+                offer.contains("a=rtcp-fb:96 nack\r\n"),
+                "sin reenvío de paquetes perdidos"
+            );
+            let before = encoded();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(
+                encoded() > before,
+                "el vídeo se paró al entrar el cliente {i}"
+            );
+            drop(peer);
+        }
+        stop.store(true, Ordering::Relaxed);
+        screen.join().unwrap();
+        media.stop();
     }
 }

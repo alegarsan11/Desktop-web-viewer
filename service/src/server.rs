@@ -20,7 +20,7 @@ use crate::auth;
 use crate::capture;
 use crate::config::{AuthMode, Config};
 use crate::input::Injector;
-use crate::pipeline::{Media, Peer};
+use crate::pipeline::{Media, Peer, apply_answer};
 
 #[derive(RustEmbed)]
 #[folder = "../web/"]
@@ -182,7 +182,7 @@ struct Metrics {
     capture_fps: f64,
     capture_connected: bool,
     frames_captured: u64,
-    frames_pushed: u64,
+    frames_encoded: u64,
     clients: usize,
     clients_connected: usize,
     input: bool,
@@ -201,7 +201,7 @@ async fn metrics(State(st): State<St>) -> Json<Metrics> {
         capture_fps: (*st.capture_fps.lock().unwrap() * 10.0).round() / 10.0,
         capture_connected: st.capture.connected.load(Ordering::Relaxed),
         frames_captured: st.capture.frames.load(Ordering::Relaxed),
-        frames_pushed: st.media.stats.pushed.load(Ordering::Relaxed),
+        frames_encoded: st.media.encoded.load(Ordering::Relaxed),
         clients: peers.len(),
         clients_connected: peers
             .values()
@@ -362,16 +362,16 @@ struct Answer {
 
 async fn answer(State(st): State<St>, Path(id): Path<String>, Json(a): Json<Answer>) -> Response {
     // El webrtcbin se clona para no mantener el candado durante el await
-    let webrtc_ok = st.peers.lock().unwrap().contains_key(&id);
-    if !webrtc_ok {
+    let webrtc = st
+        .peers
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|c| c.peer.webrtc.clone());
+    let Some(webrtc) = webrtc else {
         return err(StatusCode::NOT_FOUND, "sesión desconocida");
-    }
-    let res = {
-        let peers = st.peers.lock().unwrap();
-        let c = peers.get(&id).unwrap();
-        c.peer.answer_future(a.sdp)
     };
-    match res.await {
+    match apply_answer(&webrtc, &a.sdp).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => {
             tracing::warn!("respuesta SDP de {id}: {e:#}");
@@ -384,18 +384,6 @@ async fn answer(State(st): State<St>, Path(id): Path<String>, Json(a): Json<Answ
 async fn close_session(State(st): State<St>, Path(id): Path<String>) -> StatusCode {
     remove(&st, &id, "cerrada por el cliente");
     StatusCode::NO_CONTENT
-}
-
-impl Peer {
-    /// Futuro independiente del candado de `peers`.
-    fn answer_future(
-        &self,
-        sdp: String,
-    ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send + 'static {
-        let webrtc = self.webrtc.clone();
-        let media = self.media_handle();
-        async move { crate::pipeline::apply_answer(&webrtc, &media, &sdp).await }
-    }
 }
 
 #[derive(Serialize)]

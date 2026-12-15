@@ -136,8 +136,7 @@ install_base() {
   "${SUDO[@]}" udevadm control --reload
   "${SUDO[@]}" udevadm trigger --subsystem-match=misc --sysname-match=uinput --action=add
   "${SUDO[@]}" udevadm settle
-  "${SUDO[@]}" install -D -m 0755 "$DV_ROOT/scripts/lib/dv-compositor" "$PREFIX/lib/desktop-viewer/dv-compositor"
-  "${SUDO[@]}" install -D -m 0755 "$DV_ROOT/scripts/lib/dv-webapp" "$PREFIX/lib/desktop-viewer/dv-webapp"
+  "${SUDO[@]}" install -D -m 0755 -t "$PREFIX/lib/desktop-viewer" "$DV_ROOT"/scripts/lib/dv-*
   "${SUDO[@]}" install -d -m 0755 "$PREFIX/share/doc/desktop-viewer"
   "${SUDO[@]}" install -m 0644 "$DV_ROOT"/docs/*.md "$PREFIX/share/doc/desktop-viewer/"
   if [[ -d /etc/X11 ]] && command -v Xorg >/dev/null 2>&1; then
@@ -147,28 +146,12 @@ install_base() {
   fi
 }
 
-gen_tls() {
-  local dir="$DV_ETC/tls"
-  if "${SUDO[@]}" test -f "$dir/cert.pem"; then log "Certificado TLS existente: $dir/cert.pem"; return; fi
-  local host ip
-  host="$(hostname)"
-  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' || true)"
-  log "Generando certificado autofirmado para $host ${ip:+/ $ip} (sustitúyelo por uno de tu organización)"
-  "${SUDO[@]}" install -d -m 0750 -g "$DV_USER" "$dir"
-  "${SUDO[@]}" openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
-    -subj "/CN=$host" -addext "subjectAltName=DNS:$host,DNS:localhost${ip:+,IP:$ip},IP:127.0.0.1" \
-    -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
-  "${SUDO[@]}" chown "root:$DV_USER" "$dir/key.pem" "$dir/cert.pem"
-  "${SUDO[@]}" chmod 0640 "$dir/key.pem"
-  "${SUDO[@]}" chmod 0644 "$dir/cert.pem"
-}
-
 install_systemd() {
   log "Configuración en $DV_ETC y unidades systemd"
   "${SUDO[@]}" install -d -m 0755 "$DV_ETC"
   "${SUDO[@]}" test -f "$DV_ETC/config.toml" || "${SUDO[@]}" install -m 0644 "$DV_ROOT/config/config.example.toml" "$DV_ETC/config.toml"
   "${SUDO[@]}" test -f "$DV_ETC/app.env"     || "${SUDO[@]}" install -m 0644 "$DV_ROOT/config/app.env.example" "$DV_ETC/app.env"
-  gen_tls
+  "${SUDO[@]}" "$PREFIX/lib/desktop-viewer/dv-tls"
   local u
   for u in desktop-viewer.target desktop-viewer.service desktop-viewer-compositor.service desktop-viewer-tls.service; do
     sed -e "s|@BINDIR@|$PREFIX/bin|g" -e "s|@LIBEXECDIR@|$PREFIX/lib/desktop-viewer|g" \
@@ -219,7 +202,7 @@ main() {
   fi
 
   if [[ "$check_pkgs" == 1 ]]; then
-    local -a extra; mapfile -t extra < <(pkgs "$fam" java xinput libinput-tools va-intel)
+    local -a extra; mapfile -t extra < <(pkgs "$fam" java xinput va-intel)
     [[ "$id" == ubuntu ]] || mapfile -t -O "${#extra[@]}" extra < <(pkgs "$fam" web)   # Ubuntu: sin cog ni chromium deb
     check_packages "$fam" "${RUNTIME[@]}" "${BUILD[@]}" "${extra[@]}"
     exit $?

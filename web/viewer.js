@@ -195,10 +195,12 @@ function onConnectError(e) {
 window.addEventListener('pagehide', closePeer);
 
 // ---------- Envío de entrada ----------
+const DROPPABLE = new Set(['tm', 'm', 'w', 'ping']);
 function send(o) {
   if (!dc || dc.readyState !== 'open') return false;
   if (o.t !== 'ping' && !inputActive()) return false;
-  if (dc.bufferedAmount > 64 * 1024) { stats.dropped++; return false; } // red lenta: no acumular latencia
+  // Red lenta: se descartan movimientos para no acumular latencia; nunca pulsar o soltar, que dejaría dedos pegados
+  if (dc.bufferedAmount > 64 * 1024 && DROPPABLE.has(o.t)) { stats.dropped++; return false; }
   dc.send(JSON.stringify(o));
   stats.sent++;
   return true;

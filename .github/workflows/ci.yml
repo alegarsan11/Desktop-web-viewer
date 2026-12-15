@@ -10,9 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Sintaxis de los scripts bash
-        run: for f in scripts/*.sh scripts/lib/*.sh scripts/lib/dv-compositor scripts/lib/dv-webapp tests/*.sh; do bash -n "$f"; done
+        run: for f in scripts/*.sh scripts/lib/* tests/*.sh; do bash -n "$f"; done
       - name: ShellCheck
-        run: shellcheck -x -P SCRIPTDIR --severity=warning scripts/*.sh scripts/lib/*.sh scripts/lib/dv-compositor scripts/lib/dv-webapp tests/*.sh
+        run: shellcheck -x -P SCRIPTDIR --severity=warning scripts/*.sh scripts/lib/* tests/*.sh
       - name: Pruebas de los scripts
         run: bash tests/test_install.sh
 
@@ -27,7 +27,8 @@ jobs:
           apt-get update -q
           apt-get install -y --no-install-recommends ca-certificates curl build-essential pkgconf \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+            gstreamer1.0-nice
       - name: Toolchain fijado (rustup con sha256 de versions.env)
         run: |
           . scripts/versions.env
